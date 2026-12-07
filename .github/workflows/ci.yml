@@ -106,6 +106,30 @@ jobs:
         ./gradlew :integration-tests:quarkus-security:test
         --dependency-verification strict -PuseLocalSundayKt=false -PcustomSecurityResources=true
 
+  hummingbird-linux:
+    name: Linux (Swift server contracts)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-java@v4
+      with:
+        java-version: '21'
+        distribution: temurin
+    - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+    - uses: actions/download-artifact@v4
+      with:
+        name: harness-${{ github.sha }}
+        path: build/ci-harness
+    - name: Restore shared JVM harness
+      run: python3 scripts/ci/harness.py restore --commit "$GITHUB_SHA"
+    - name: Test shared server contracts with Linux Swift
+      run: >-
+        ./gradlew :generator:test --tests '*SwiftServerAdapterTest'
+        -I scripts/ci/precompiled.gradle --dependency-verification strict
+        -PuseLocalSundayKt=false -PcompilerTestForks=1
+
   swift:
     env:
       SUNDAY_SWIFT_PREPARED_WORKSPACE: ${{ github.workspace }}/generator/build/validation/swift/prepared/${{ matrix.partition }}
@@ -145,16 +169,19 @@ jobs:
     - uses: actions/cache@v4
       with:
         path: generator/build/validation/swift/package-cache
-        key: ${{ runner.os }}-swiftpm-validation-${{ hashFiles('generator/src/test/resources/swift/compile/local/Package.resolved') }}
+        key: ${{ runner.os }}-swiftpm-validation-${{ hashFiles('generator/src/test/resources/swift/compile/*/Package.resolved') }}
         restore-keys: |
           ${{ runner.os }}-swiftpm-validation-
     - uses: actions/cache/restore@v4
       id: swift-build-cache
       with:
         path: ${{ env.SUNDAY_SWIFT_PREPARED_WORKSPACE }}
-        key: swift-build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.partition }}-${{ steps.swift-toolchain.outputs.fingerprint }}-${{ hashFiles('generator/src/test/resources/swift/compile/local/Package.*', 'scripts/ci/swift_cache.py', 'generator/src/test/kotlin/io/outfoxx/sunday/generator/swift/tools/LocalSwiftCompiler.kt') }}
+        key: swift-build-${{ runner.os }}-${{ runner.arch }}-${{ matrix.partition }}-${{ steps.swift-toolchain.outputs.fingerprint }}-${{ hashFiles('generator/src/test/resources/swift/compile/*/Package.*', 'scripts/ci/swift_cache.py', 'generator/src/test/kotlin/io/outfoxx/sunday/generator/swift/tools/LocalSwiftCompiler.kt') }}
     - name: Prepare Swift dependencies
       run: python3 scripts/ci/swift_cache.py prepare --workspace "$SUNDAY_SWIFT_PREPARED_WORKSPACE" --jobs 3
+    - name: Prepare Hummingbird compiler dependencies
+      if: matrix.partition == 'swift-remainder'
+      run: python3 scripts/ci/swift_cache.py prepare --profile hummingbird --workspace "$SUNDAY_SWIFT_PREPARED_WORKSPACE/hummingbird-consumer" --jobs 3
     - name: Test Swift partition
       env:
         TEST_TAGS: ${{ matrix.tags }}
@@ -165,6 +192,9 @@ jobs:
     - name: Remove generated Swift cache products
       if: always()
       run: python3 scripts/ci/swift_cache.py clean --workspace "$SUNDAY_SWIFT_PREPARED_WORKSPACE"
+    - name: Remove generated Hummingbird cache products
+      if: always() && matrix.partition == 'swift-remainder'
+      run: python3 scripts/ci/swift_cache.py clean --workspace "$SUNDAY_SWIFT_PREPARED_WORKSPACE/hummingbird-consumer"
     - uses: actions/cache/save@v4
       if: success() && steps.swift-build-cache.outputs.cache-hit != 'true'
       with:
@@ -184,7 +214,7 @@ jobs:
 
   build-test:
     runs-on: ubuntu-latest
-    needs: [prepare, linux, swift, quarkus-compatibility]
+    needs: [prepare, linux, swift, hummingbird-linux, quarkus-compatibility]
     if: always()
     timeout-minutes: 15
     steps:

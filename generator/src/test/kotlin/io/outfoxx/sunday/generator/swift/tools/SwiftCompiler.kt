@@ -23,24 +23,31 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.text.RegexOption.IGNORE_CASE
 
+/** Selects the package dependencies used to compile generated Swift. */
+enum class SwiftCompilerProfile { CLIENT, HUMMINGBIRD }
+
+/** Compiles and records generated Swift in an isolated package workspace. */
 abstract class SwiftCompiler(
   val workDir: Path,
 ) : Closeable {
 
   companion object {
 
-    fun create(workDir: Path): SwiftCompiler {
+    fun create(
+      workDir: Path,
+      profile: SwiftCompilerProfile,
+    ): SwiftCompiler {
 
       fun useDocker(message: String) =
         run {
           println("### $message, using Docker")
-          DockerSwiftCompiler(workDir)
+          DockerSwiftCompiler(workDir, profile)
         }
 
       fun useLocal(command: String) =
         run {
           println("### Using Local 'swift' with command '$command'")
-          LocalSwiftCompiler(command, workDir)
+          LocalSwiftCompiler(command, workDir, profile)
         }
 
       val forceDocker = System.getProperty("sunday.validation.force-docker", "false").toBoolean()

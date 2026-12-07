@@ -44,6 +44,7 @@ import io.outfoxx.sunday.generator.kotlin.tools.compileTypes
 import io.outfoxx.sunday.generator.kotlin.tools.compileTypesResult
 import io.outfoxx.sunday.generator.tools.CompiledGeneratedSources
 import io.outfoxx.sunday.generator.tools.GeneratedCodeLanguage
+import io.outfoxx.sunday.generator.tools.ServerAdapterFixture
 import io.outfoxx.sunday.generator.tools.assertKotlinJaxrsSnapshot
 import io.outfoxx.sunday.generator.tools.kotlinPlacement
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
@@ -55,6 +56,7 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 
 @KotlinTest
@@ -292,18 +294,11 @@ class KotlinJAXRSResourceAdapterTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["raml", "openapi", "asyncapi", "composed"])
-  fun `all source frontends compile resource adapters`(kind: String) {
-    val paths =
-      when (kind) {
-        "raml" -> listOf("raml/resource-gen/req-mixed-params-inline-types.raml")
-        "openapi" -> listOf("openapi/ir/server-adapters.yaml")
-        "asyncapi" -> listOf("asyncapi/ir/server-adapters.yaml")
-        else -> listOf("openapi/ir/server-adapters.yaml", "asyncapi/ir/server-adapters.yaml")
-      }
+  @EnumSource(ServerAdapterFixture::class)
+  fun `all source frontends compile resource adapters`(fixture: ServerAdapterFixture) {
     listOf("javax", "jakarta", "quarkus").forEach { target ->
       val registry = registry(target)
-      KotlinJAXRSIrGenerator(export(*paths.toTypedArray()), registry, options(target)).generateServiceTypes()
+      KotlinJAXRSIrGenerator(export(*fixture.paths), registry, options(target)).generateServiceTypes()
       val types = registry.buildTypes()
       assertEquals(KotlinCompilation.ExitCode.OK, compileTypes(types))
       assertTrue(types.keys.any { it.simpleName.endsWith("Resource") })

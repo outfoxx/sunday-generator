@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE = ROOT / "generator/src/test/resources/swift/compile/local"
+TEMPLATES = ROOT / "generator/src/test/resources/swift/compile"
 
 
 def clean_generated(workspace):
@@ -25,7 +25,7 @@ def clean_generated(workspace):
             path.unlink(missing_ok=True)
 
 
-def identity(workspace):
+def identity(workspace, template):
     """Invalidate incompatible or relocated build products instead of trusting a restored cache."""
     return dict(version=1, workspace=str(workspace.resolve()), architecture=platform.machine(),
                 swift=subprocess.check_output(["swift", "--version"], text=True).strip(),
@@ -33,14 +33,16 @@ def identity(workspace):
                 sdkVersion=subprocess.check_output(["xcrun", "--show-sdk-version"], text=True).strip(),
                 xcode=subprocess.check_output(["xcodebuild", "-version"], text=True).strip(),
                 recipe=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                manifests={name: hashlib.sha256((TEMPLATE / name).read_bytes()).hexdigest()
+                manifests={name: hashlib.sha256((template / name).read_bytes()).hexdigest()
                            for name in ("Package.swift", "Package.resolved")})
 
 
-def prepare(workspace, cache, jobs):
+def prepare(workspace, cache, jobs, profile="local"):
     """Populate missing dependencies online, then build only the Sunday dependency target."""
     started = time.monotonic()
-    expected = identity(workspace)
+    template = TEMPLATES / profile
+    dependency = "SundayHummingbird" if profile == "hummingbird" else "Sunday"
+    expected = identity(workspace, template)
     marker = workspace / "prepared.json"
     previous = json.loads(marker.read_text()) if marker.exists() else None
     if previous != expected and workspace.exists():
@@ -51,12 +53,13 @@ def prepare(workspace, cache, jobs):
     cache.mkdir(parents=True, exist_ok=True)
     for name in ("Package.swift", "Package.resolved"):
         target = workspace / name
-        if not target.exists() or target.read_bytes() != (TEMPLATE / name).read_bytes():
-            shutil.copy2(TEMPLATE / name, target)
+        if not target.exists() or target.read_bytes() != (template / name).read_bytes():
+            shutil.copy2(template / name, target)
     # SwiftPM requires the root target to contain a source even when building a dependency target.
     (workspace / "src").mkdir()
-    (workspace / "src/Preparation.swift").write_text("import Sunday\n")
+    (workspace / "src/Preparation.swift").write_text(f"import {dependency}\n")
     (workspace / "tests").mkdir()
+    (workspace / "tests/Preparation.swift").touch()
     common = ["--package-path", str(workspace), "--scratch-path", str(workspace / "build"),
               "--cache-path", str(cache), "--manifest-cache", "local",
               "--only-use-versions-from-resolved-file"]
@@ -65,13 +68,13 @@ def prepare(workspace, cache, jobs):
             subprocess.run(["swift", "package", *common, "resolve"], check=True, timeout=600)
         prefix = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"] if previous == expected else []
         subprocess.run([*prefix, "swift", "build", *common, "--jobs", str(jobs), "--disable-index-store", "--disable-sandbox",
-                        "--target", "Sunday"], check=True, timeout=600)
+                        "--target", dependency], check=True, timeout=600)
         marker.write_text(json.dumps(expected, indent=2) + "\n")
     finally:
         clean_generated(workspace)
         diagnostics = ROOT / "build/diagnostics"
         diagnostics.mkdir(parents=True, exist_ok=True)
-        (diagnostics / "swift-preparation.json").write_text(json.dumps(
+        (diagnostics / ("swift-preparation.json" if profile == "local" else "swift-hummingbird-preparation.json")).write_text(json.dumps(
             dict(seconds=time.monotonic() - started, reused=previous == expected, success=marker.exists())) + "\n")
 
 
@@ -80,10 +83,11 @@ def main():
     parser.add_argument("command", choices=("prepare", "clean"))
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--package-cache", type=Path, default=ROOT / "generator/build/validation/swift/package-cache")
+    parser.add_argument("--profile", choices=("local", "hummingbird"), default="local")
     parser.add_argument("--jobs", type=int, default=3)
     args = parser.parse_args()
     if args.command == "prepare":
-        prepare(args.workspace.resolve(), args.package_cache.resolve(), args.jobs)
+        prepare(args.workspace.resolve(), args.package_cache.resolve(), args.jobs, args.profile)
     else:
         clean_generated(args.workspace.resolve())
 

@@ -51,30 +51,15 @@ mkdir -p "$dest/PeerServer"
   -out "$dest/PeerServer" "$fixture/peer.yaml"
 cp "$dest/PeerServer/OrdersServer/"*.swift "$dest/Server/OrdersServer/"
 
-# Compile each supported frontend independently and a composed, split-service contract.
 resources="$fixture/../../generator/src/test/resources"
-raml="$resources/raml/ir/composition-identity.raml"
-asyncapi="$fixture/frontends/counts.asyncapi.yaml"
-openapi="$fixture/frontends/stock.openapi.yaml"
-for target in RamlServer ComposedServer MixedParametersServer CraftProjectServer; do
-  case "$target" in
-    RamlServer) inputs=("$raml");;
-    ComposedServer) inputs=("$raml" "$openapi" "$asyncapi");;
-    MixedParametersServer) inputs=("$resources/raml/resource-gen/req-mixed-params-inline-types.raml");;
-    CraftProjectServer) inputs=("$resources/raml/ir/craft-project.raml");;
-  esac
-  mkdir -p "$dest/$target"
-  "$cli" swift/hummingbird -aggregate-services -aggregate-service-name CraftRoutes \
-    -no-add-generated-header -out "$dest/$target" "${inputs[@]}"
-done
 
 # Generate each live SSE surface independently. Only the project stream combines two source documents.
 for stream in Counts Revisions Projects; do
   case "$stream" in
-    Counts) inputs=("$asyncapi");;
+    Counts) inputs=("$resources/server-adapters/counts.asyncapi.yaml");;
     Revisions) inputs=("$fixture/frontends/revisions.asyncapi.yaml");;
-    Projects) inputs=("$fixture/../../generator/src/test/resources/openapi/ir/event-stream-framing-3.1.yaml"
-                      "$fixture/../../generator/src/test/resources/asyncapi/ir/http-and-broker-events.yaml");;
+    Projects) inputs=("$resources/openapi/ir/event-stream-framing-3.1.yaml"
+                      "$resources/asyncapi/ir/http-and-broker-events.yaml");;
   esac
   streamOut="$dest/Streams/$stream"
   mkdir -p "$streamOut/client" "$streamOut/server"

@@ -36,14 +36,39 @@ internal class SwiftHummingbirdSecurity(
     service: GeneratedService,
     op: GeneratedOperation,
   ): CodeBlock? {
-    val auth = api.effectiveAuth(service, op)
-    if (op.serverAuth.isNotEmpty() &&
-      (listOfNotNull(auth) + op.serverAuth.values).any { a ->
-        a.schemes.isNotEmpty() || a.requirements.any { it.schemes.isNotEmpty() } || a.zanzibar.isNotEmpty()
+    if (op.serverAuth.isEmpty()) return renderPolicy(service, op)
+
+    // One router handles each path, so it can only enforce a single policy across HTTP servers.
+    val effective = api.effectiveAuth(service, op)
+    val servers =
+      service.servers.ifEmpty { api.servers }.filter {
+        it.protocol?.lowercase() in
+          setOf(null, "http", "https")
       }
-    ) {
-      genError("Swift/Hummingbird does not support server-specific security requirements for '${op.id}'")
+    val policies =
+      servers
+        .filter { it.name in op.serverAuth }
+        .map { server ->
+          val selected = op.serverAuth.getValue(requireNotNull(server.name))
+          val auth =
+            selected.copy(
+              zanzibar = selected.zanzibar.ifEmpty { effective?.zanzibar.orEmpty() },
+              zanzibarUserSource = selected.zanzibarUserSource ?: effective?.zanzibarUserSource,
+              selection = selected.selection ?: effective?.selection,
+            )
+          renderPolicy(service, op.copy(auth = auth))
+        }.distinct()
+    if (policies.size != 1) {
+      genError("Cannot select an unambiguous HTTP server security policy for '${op.id}'")
     }
+    return policies.single()
+  }
+
+  private fun renderPolicy(
+    service: GeneratedService,
+    op: GeneratedOperation,
+  ): CodeBlock? {
+    val auth = api.effectiveAuth(service, op)
     val policy = api.endpointSecurityPolicy(service, op, context)
     val alternatives =
       policy

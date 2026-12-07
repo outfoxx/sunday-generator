@@ -37,6 +37,7 @@ import io.outfoxx.swiftpoet.DATA
 import io.outfoxx.swiftpoet.DeclaredTypeName
 import io.outfoxx.swiftpoet.Modifier.PUBLIC
 import io.outfoxx.swiftpoet.NameAllocator
+import io.outfoxx.swiftpoet.STRING
 import io.outfoxx.swiftpoet.TupleTypeName
 import io.outfoxx.swiftpoet.TypeName
 import io.outfoxx.swiftpoet.TypeSpec
@@ -337,7 +338,19 @@ internal fun hummingbirdMedia(
       essence in setOf("application/json", "application/cbor", "application/x-www-form-urlencoded") ||
         essence.endsWith("+json") ||
         (request && essence == "multipart/form-data")
-    if (!structured && (type != DATA || (!request && '*' in essence))) return null
+    val plainText =
+      !request &&
+        type == STRING &&
+        essence == "text/plain" &&
+        entry.split(';').drop(1).none { parameter ->
+          parameter.substringBefore('=').trim().equals("charset", true) &&
+            !parameter
+              .substringAfter('=')
+              .trim()
+              .trim('"')
+              .equals("utf-8", true)
+        }
+    if (!structured && !plainText && (type != DATA || (!request && '*' in essence))) return null
   }
   return CodeBlock.of("[%L]", media.map { CodeBlock.of("%S", it) }.joinToCode(", "))
 }

@@ -25,6 +25,7 @@ import io.outfoxx.sunday.generator.python.tools.PythonCompiler
 import io.outfoxx.sunday.generator.python.tools.compileModules
 import io.outfoxx.sunday.generator.tools.CompiledGeneratedSources
 import io.outfoxx.sunday.generator.tools.GeneratedCodeLanguage
+import io.outfoxx.sunday.generator.tools.ServerAdapterFixture
 import io.outfoxx.sunday.generator.tools.assertPythonSnapshot
 import io.outfoxx.sunday.generator.tools.pythonPlacement
 import io.outfoxx.sunday.test.extensions.PythonRuntimeProfile
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 
 @RequiresPythonRuntime(PythonRuntimeProfile.LITESTAR)
@@ -203,19 +205,12 @@ class PythonEndpointSecurityTest : PythonTest() {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["raml", "openapi", "asyncapi", "composed"])
+  @EnumSource(ServerAdapterFixture::class)
   fun `endpoint security supports every source frontend`(
-    kind: String,
+    fixture: ServerAdapterFixture,
     compiler: PythonCompiler,
   ) {
-    val paths =
-      when (kind) {
-        "raml" -> listOf("raml/ir/craft-project.raml")
-        "openapi" -> listOf("openapi/ir/server-adapters.yaml")
-        "asyncapi" -> listOf("asyncapi/ir/server-adapters.yaml")
-        else -> listOf("openapi/ir/server-adapters.yaml", "asyncapi/ir/server-adapters.yaml")
-      }
-    assertTrue(compileModules(compiler, modules(paths)))
+    assertTrue(compileModules(compiler, modules(fixture.paths.toList())))
   }
 
   @Test

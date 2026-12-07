@@ -53,6 +53,11 @@ and a static `register(on:delegate:)` method. Use `-aggregate-services` to regis
 several delegates together. Gradle users can select `TargetFramework.Hummingbird`
 and `GenerationMode.Server`.
 
+For HTTP-bound AsyncAPI operations, the route enforces the security declared on
+the channel's HTTP server together with the operation requirements. If several
+HTTP servers for one route require different credentials, generation fails because
+that route has a single registration policy.
+
 Protected routes take a `SundaySecurity` registry at registration. Bind each
 server provider (the scheme name by default) to a typed validator. HTTP Basic
 provides a username and password. HTTP bearer, OAuth2 and OpenID Connect provide
@@ -102,6 +107,10 @@ an optional header omits it from the response. In the Orders fixture, the delega
 returns `.created(body:location:xRevision:xTags:)` for 201 or `.noContent` for 204.
 Single-success operations without response headers keep their body or `Void`
 return type. Declared Problems without response headers can still be thrown.
+
+A string response declared as `text/plain` is written as UTF-8. If the operation
+also offers JSON, the request's `Accept` header selects between raw text and a
+JSON string.
 
 For a typed `text/event-stream` response, the delegate returns
 `AsyncThrowingStream<Element, any Error>`. The route validates each element and

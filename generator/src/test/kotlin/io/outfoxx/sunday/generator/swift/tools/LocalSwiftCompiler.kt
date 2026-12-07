@@ -26,6 +26,7 @@ import java.nio.file.StandardOpenOption
 class LocalSwiftCompiler(
   private val command: String,
   workDir: Path,
+  profile: SwiftCompilerProfile,
 ) : SwiftCompiler(workDir) {
 
   private val swiftBuildRoot: Path
@@ -42,8 +43,9 @@ class LocalSwiftCompiler(
 
   init {
 
+    val template = if (profile == SwiftCompilerProfile.HUMMINGBIRD) "hummingbird" else "local"
     val localPkgFile =
-      Paths.get(SwiftCompiler::class.java.getResource("/swift/compile/local/Package.swift")!!.toURI())
+      Paths.get(SwiftCompiler::class.java.getResource("/swift/compile/$template/Package.swift")!!.toURI())
     val localPkgDir = localPkgFile.parent
 
     val buildDir = localPkgFile.resolve("../../../../../../../build").normalize()
@@ -90,14 +92,20 @@ class LocalSwiftCompiler(
       require(Files.isRegularFile(localSundaySwift.resolve("Package.swift"))) {
         "SUNDAY_SWIFT_PATH must reference a sunday-swift checkout: $localSundaySwift"
       }
+      val manifest = Files.readString(packageFile)
+      val localDependency =
+        if (profile == SwiftCompilerProfile.HUMMINGBIRD) {
+          ".package(path: \"${localSundaySwift.toAbsolutePath()}\", traits: [\"HummingbirdServer\"])"
+        } else {
+          ".package(path: \"${localSundaySwift.toAbsolutePath()}\")"
+        }
       Files.writeString(
         packageFile,
-        Files
-          .readString(packageFile)
-          .replace(
-            ".package(url: \"https://github.com/outfoxx/sunday-swift.git\", exact: \"2.0.0-beta.20\")",
-            ".package(path: \"${localSundaySwift.toAbsolutePath()}\")",
-          ),
+        manifest.replace(
+          Regex("""\.package\(url: "https://github\.com/outfoxx/sunday-swift\.git".*?\)"""),
+        ) {
+          localDependency
+        },
       )
     }
   }

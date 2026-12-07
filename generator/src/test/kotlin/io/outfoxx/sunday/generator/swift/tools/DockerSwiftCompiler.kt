@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit
 
 class DockerSwiftCompiler(
   workDir: Path,
+  private val profile: SwiftCompilerProfile,
 ) : SwiftCompiler(workDir),
   ExtensionContext.Store.CloseableResource {
 
@@ -60,7 +61,8 @@ class DockerSwiftCompiler(
   }
 
   init {
-    val pkgDir = Paths.get(SwiftCompiler::class.java.getResource("/swift/compile")!!.toURI())
+    val template = if (profile == SwiftCompilerProfile.HUMMINGBIRD) "hummingbird" else "docker"
+    val pkgDir = Paths.get(SwiftCompiler::class.java.getResource("/swift/compile/$template")!!.toURI())
     Files.walk(pkgDir).forEach { source ->
       val target = workDir.resolve(pkgDir.relativize(source))
       if (Files.isRegularFile(source)) {
@@ -85,6 +87,7 @@ class DockerSwiftCompiler(
 
   private val dockerClient: DockerClient = DockerClientImpl.getInstance(dockerConfig, dockerHttpClient)
 
+  private val imageTag = if (profile == SwiftCompilerProfile.HUMMINGBIRD) "6.4.2" else IMAGE_TAG
   private val containerId: String
 
   init {
@@ -93,7 +96,7 @@ class DockerSwiftCompiler(
     val imageExists =
       try {
         dockerClient
-          .inspectImageCmd("$IMAGE_REPO:$IMAGE_TAG")
+          .inspectImageCmd("$IMAGE_REPO:$imageTag")
           .exec()
         true
       } catch (_: NotFoundException) {
@@ -103,14 +106,14 @@ class DockerSwiftCompiler(
     if (!imageExists) {
       dockerClient
         .pullImageCmd(IMAGE_REPO)
-        .withTag(IMAGE_TAG)
+        .withTag(imageTag)
         .exec(PullImageResultCallback())
         .awaitCompletion(10, TimeUnit.MINUTES)
     }
 
     containerId =
       dockerClient
-        .createContainerCmd("$IMAGE_REPO:$IMAGE_TAG")
+        .createContainerCmd("$IMAGE_REPO:$imageTag")
         .withCmd("sleep", "3600")
         .withHostConfig(
           HostConfig
@@ -129,10 +132,12 @@ class DockerSwiftCompiler(
   override fun test(): Pair<Int, String> = execute("test")
 
   private fun execute(action: String): Pair<Int, String> {
+    val command = mutableListOf("swift", action)
+    if (profile == SwiftCompilerProfile.HUMMINGBIRD) command.add("--force-resolved-versions")
     val execId =
       dockerClient
         .execCreateCmd(containerId)
-        .withCmd("swift", action)
+        .withCmd(*command.toTypedArray())
         .withWorkingDir("/work")
         .withAttachStdout(true)
         .withAttachStderr(true)
@@ -144,7 +149,7 @@ class DockerSwiftCompiler(
     dockerClient
       .execStartCmd(execId)
       .exec(ExecStartResultCallback(output, output))
-      .awaitCompletion(3, TimeUnit.MINUTES)
+      .awaitCompletion(if (profile == SwiftCompilerProfile.HUMMINGBIRD) 12 else 3, TimeUnit.MINUTES)
 
     val resultCode =
       dockerClient

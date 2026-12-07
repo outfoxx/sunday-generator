@@ -6,7 +6,10 @@ paths:
     x-sunday-service: stock
     get:
       operationId: getStock
-      x-sunday-policy: {server: {circuitBreaker: {}, rateLimit: {value: 2, type: SMOOTH, minSpacing: PT0.05S}}}
+      x-sunday-policy:
+        profiles:
+          resilience:
+            server: {circuitBreaker: {}, rateLimit: {value: 2, type: SMOOTH, minSpacing: PT0.05S}}
       responses:
         '200':
           description: Stock count

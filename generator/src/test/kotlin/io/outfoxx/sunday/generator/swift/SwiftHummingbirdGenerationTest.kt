@@ -37,6 +37,7 @@ import io.outfoxx.sunday.generator.ir.GeneratedProtocolBinding
 import io.outfoxx.sunday.generator.ir.GeneratedResponse
 import io.outfoxx.sunday.generator.ir.GeneratedSecurityRequirement
 import io.outfoxx.sunday.generator.ir.GeneratedSecurityScheme
+import io.outfoxx.sunday.generator.ir.GeneratedServer
 import io.outfoxx.sunday.generator.ir.GeneratedService
 import io.outfoxx.sunday.generator.ir.GeneratedSourceSpec
 import io.outfoxx.sunday.generator.ir.GeneratedSseServerResponseMode
@@ -148,6 +149,23 @@ class SwiftHummingbirdGenerationTest {
     assertThrows(GenerationException::class.java) {
       generate(operation, auth.copy(zanzibar = mapOf("relation" to "reader")))
     }
+  }
+
+  @Test
+  fun `HTTP servers sharing a route must agree on its authentication`() {
+    val secured =
+      GeneratedAuth(
+        schemes = listOf("token"),
+        securitySchemes = listOf(GeneratedSecurityScheme("token", type = "http", scheme = "bearer")),
+      )
+    val public = GeneratedAuth(securityOverride = true)
+    val first = GeneratedServer("first", "https://one.example", "https")
+    val second = GeneratedServer("second", "https://two.example", "https")
+    val scoped = operation.copy(serverAuth = mapOf("first" to secured, "second" to public))
+    val error = assertThrows(GenerationException::class.java) { generate(scoped, servers = listOf(first, second)) }
+    assertTrue(error.message.orEmpty().contains("HTTP server security policy for 'getOrder'"))
+    generate(scoped, servers = listOf(first, second.copy(protocol = "mqtt")))
+    generate(scoped.copy(serverAuth = scoped.serverAuth + ("second" to secured)), servers = listOf(first, second))
   }
 
   @Test
@@ -290,13 +308,14 @@ class SwiftHummingbirdGenerationTest {
     operation: GeneratedOperation,
     auth: GeneratedAuth? = null,
     models: List<GeneratedModel> = emptyList(),
+    servers: List<GeneratedServer> = emptyList(),
     sseMode: GeneratedSseServerResponseMode = GeneratedSseServerResponseMode.TYPED,
   ) {
     val api =
       GeneratedApi(
         name = "Orders",
         source = GeneratedSourceSpec(GeneratedSourceSpec.Kind.OPENAPI, "memory"),
-        services = listOf(GeneratedService("OrdersService", operations = listOf(operation))),
+        services = listOf(GeneratedService("OrdersService", operations = listOf(operation), servers = servers)),
         auth = auth,
         models = models,
       )

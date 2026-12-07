@@ -76,16 +76,3 @@ var routeTestDependencies: [Target.Dependency] = [
   routeTestDependencies += ["OrdersClient", .product(name: "Sunday", package: "sunday-swift")]
 #endif
 package.targets.append(.testTarget(name: "RouteTests", dependencies: routeTestDependencies, path: "ClientTests"))
-
-for module in ["RamlServer", "ComposedServer", "MixedParametersServer", "CraftProjectServer"] {
-  package.targets.append(.target(
-    name: module,
-    dependencies: [
-      .product(name: "SundayHummingbird", package: "sunday-swift"),
-      .product(name: "SundayCore", package: "sunday-swift"),
-      .product(name: "Hummingbird", package: "hummingbird"),
-      .product(name: "PotentCodables", package: "PotentCodables"),
-    ],
-    path: module
-  ))
-}
