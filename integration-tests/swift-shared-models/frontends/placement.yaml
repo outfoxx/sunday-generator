@@ -1,0 +1,5 @@
+defaults:
+  swift:
+    module: OrdersModels
+    client: {services: {module: OrdersClient}}
+    server: {services: {module: OrdersServer}}

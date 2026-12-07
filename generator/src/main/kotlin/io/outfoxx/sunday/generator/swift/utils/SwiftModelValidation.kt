@@ -36,11 +36,13 @@ import io.outfoxx.swiftpoet.TypeSpec
 import io.outfoxx.swiftpoet.joinToCode
 
 /** Emits canonical Swift validation and adapters without observing partially initialized objects. */
-internal object SwiftModelValidation {
-  val mode = DeclaredTypeName.typeName("Sunday.ModelMode")
-  val context = DeclaredTypeName.typeName("Sunday.ModelValidationContext")
-  val validatable = DeclaredTypeName.typeName("Sunday.ModelValidatable")
-  private val validator = DeclaredTypeName.typeName("Sunday.ModelValidator")
+internal class SwiftModelValidation(
+  private val runtime: SwiftModelRuntime,
+) {
+  val mode = runtime.type("ModelMode")
+  val context = runtime.type("ModelValidationContext")
+  val validatable = runtime.type("ModelValidatable")
+  private val validator = runtime.type("ModelValidator")
 
   fun name(type: DeclaredTypeName): DeclaredTypeName = type.peerType("${type.simpleName}Validation")
 
@@ -121,7 +123,7 @@ internal object SwiftModelValidation {
               field.effective.allowedValues?.any { it is Number } == true
           }
         ) {
-          add(SwiftNumericValidation.helper)
+          add(runtime.numericHelper)
         }
         addStatement("var valid = true")
         additional?.let { add(it) }
@@ -224,7 +226,7 @@ internal object SwiftModelValidation {
               property.allowedValues?.any { it is Number } == true
           }
         ) {
-          add(SwiftNumericValidation.helper)
+          add(runtime.numericHelper)
         }
         addStatement("var fieldValid = true")
         addStatement("let scalarValue = %L", value)
@@ -277,8 +279,8 @@ internal object SwiftModelValidation {
       }
       addStatement("let wireValue = formatter.string(from: scalarValue)")
     }
-    SwiftValueConstraints.scalarProjection(declaration, stringValue, isEnum)?.let { value ->
-      beginControlFlow("if", "!(%L)", SwiftValueConstraints.check(property, value))
+    runtime.valueConstraints.scalarProjection(declaration, stringValue, isEnum)?.let { value ->
+      beginControlFlow("if", "!(%L)", runtime.valueConstraints.check(property, value))
       addStatement("fieldValid = false")
       addStatement("if !context.collectsDiagnostics { return false }")
       endControlFlow("if")

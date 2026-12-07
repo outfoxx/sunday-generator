@@ -115,7 +115,8 @@ fun GeneratedApiIndex.validateSchemaProblemResponses() {
   api.services.forEach { it.referencedSchemaProblems(this) }
 }
 
-private fun GeneratedApiIndex.isSchemaProblem(model: GeneratedModel): Boolean {
+/** Identifies a concrete schema-defined HTTP Problem or a subtype of its root. */
+internal fun GeneratedApiIndex.isSchemaProblem(model: GeneratedModel): Boolean {
   fun root(model: GeneratedModel): GeneratedModel =
     model.inherits
       .firstOrNull()

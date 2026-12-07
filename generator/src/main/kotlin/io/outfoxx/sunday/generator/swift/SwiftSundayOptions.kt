@@ -19,6 +19,7 @@ package io.outfoxx.sunday.generator.swift
 import io.outfoxx.sunday.generator.GenerationOptions
 import io.outfoxx.sunday.generator.Tolerance
 import io.outfoxx.sunday.generator.UnknownFieldPreservation
+import io.outfoxx.sunday.generator.ir.GeneratedSseServerResponseMode
 
 /**
  * Options for Swift/Sunday generation.
@@ -36,6 +37,10 @@ class SwiftSundayOptions(
   defaultTolerance: Tolerance = Tolerance.Response,
   /** Generate server configurations and application-supplied transport factories. */
   val generateClientConfig: Boolean = true,
+  /** Import portable model primitives from the SundayCore product. */
+  val useSundayCore: Boolean = false,
+  /** Selects the stream element representation for Hummingbird server delegates. */
+  val sseServerResponseMode: GeneratedSseServerResponseMode = GeneratedSseServerResponseMode.TYPED,
 ) : GenerationOptions(
     defaultProblemBaseUri,
     defaultMediaTypes,

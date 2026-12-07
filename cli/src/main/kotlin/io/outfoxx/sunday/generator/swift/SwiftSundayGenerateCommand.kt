@@ -26,19 +26,9 @@ import io.outfoxx.sunday.generator.ir.GeneratedApiIrOptions
 open class SwiftSundayGenerateCommand :
   SwiftGenerateCommand(name = "swift/sunday", help = "Generate Swift client for Sunday framework") {
 
-  val aggregateServices by option(
-    "-aggregate-services",
-    help = "Generate a root API that exposes split services as properties",
-  ).flag(default = false)
-
-  val aggregateServiceName by option(
-    "-aggregate-service-name",
-    help = "Name for the aggregate root API service",
-  )
-
-  val servicesFromTags by option(
-    "-services-from-tags",
-    help = "Use the first operation tag as the generated service when no x-sunday-service is present",
+  val useSundayCore by option(
+    "-use-sunday-core",
+    help = "Import model primitives from the SundayCore product of sunday-swift",
   ).flag(default = false)
 
   override fun run() {
@@ -75,5 +65,6 @@ open class SwiftSundayGenerateCommand :
       profile,
       defaultTolerance,
       generateClientConfig,
+      useSundayCore,
     )
 }

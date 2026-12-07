@@ -20,13 +20,14 @@ import io.outfoxx.sunday.generator.ir.GeneratedModelProperty
 import io.outfoxx.sunday.generator.ir.GeneratedTypeRef
 import io.outfoxx.sunday.generator.ir.emit.GeneratedNumericBounds
 import io.outfoxx.swiftpoet.CodeBlock
-import io.outfoxx.swiftpoet.DeclaredTypeName
 import io.outfoxx.swiftpoet.joinToCode
 
 /** Projects immutable schema metadata into the shared normalized-value assertion implementation. */
-internal object SwiftValueConstraints {
-  val valueType = DeclaredTypeName.typeName("Sunday.ModelValidationValue")
-  private val constraintsType = DeclaredTypeName.typeName("Sunday.ModelValueConstraints")
+internal class SwiftValueConstraints(
+  private val runtime: SwiftModelRuntime,
+) {
+  val valueType = runtime.type("ModelValidationValue")
+  private val constraintsType = runtime.type("ModelValueConstraints")
 
   fun scalarProjection(
     declaration: GeneratedTypeRef,
@@ -54,7 +55,7 @@ internal object SwiftValueConstraints {
     elementType: GeneratedTypeRef? = null,
   ): CodeBlock = CodeBlock.of("%L.isValid(%L, context: &context)", metadata(property, elementType), value)
 
-  private fun metadata(
+  fun metadata(
     property: GeneratedModelProperty,
     elementType: GeneratedTypeRef? = null,
   ): CodeBlock {

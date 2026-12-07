@@ -14,16 +14,15 @@
  * limitations under the License.
  */
 
-package io.outfoxx.sunday.generator.swift.utils
+package io.outfoxx.sunday.generator.swift
 
-import io.outfoxx.swiftpoet.CodeBlock
-import io.outfoxx.swiftpoet.DeclaredTypeName
+import io.outfoxx.sunday.generator.ir.GeneratedTypeRef
+import io.outfoxx.swiftpoet.TypeName
 
-/** Shares decimal arithmetic between decoding adapters and canonical validation. */
-internal object SwiftNumericValidation {
-  val helper =
-    CodeBlock.of(
-      "typealias _SundayValidationNumber = %T\n",
-      DeclaredTypeName.typeName("Sunday.ModelValidationNumber"),
-    )
-}
+/** One concrete payload and its SSE dispatch name, shared by the generated encoder and decoder. */
+internal data class SwiftEventVariant(
+  val wireName: String,
+  val caseName: String,
+  val type: GeneratedTypeRef,
+  val typeName: TypeName,
+)

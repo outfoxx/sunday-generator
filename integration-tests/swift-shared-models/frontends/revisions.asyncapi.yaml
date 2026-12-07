@@ -1,0 +1,37 @@
+asyncapi: 3.0.0
+info: {title: Stock revisions, version: '1.0'}
+x-sunday-apiId: craft
+servers:
+  feed: {host: localhost, protocol: http}
+  audit: {host: broker.example.com, protocol: kafka}
+channels:
+  revisions:
+    address: /stock/revisions
+    servers: [{$ref: '#/servers/feed'}]
+    messages:
+      changed: {$ref: '#/components/messages/RevisionChanged'}
+  audit:
+    address: /internal/audit
+    servers: [{$ref: '#/servers/audit'}]
+    messages:
+      changed: {$ref: '#/components/messages/RevisionChanged'}
+operations:
+  watchAudit:
+    action: receive
+    channel: {$ref: '#/channels/audit'}
+  watchRevisions:
+    action: receive
+    channel: {$ref: '#/channels/revisions'}
+    messages: [{$ref: '#/channels/revisions/messages/changed'}]
+    bindings: {http: {method: GET, bindingVersion: '0.3.0'}}
+components:
+  messages:
+    RevisionChanged:
+      contentType: application/json
+      payload: {$ref: '#/components/schemas/StockRevision'}
+  schemas:
+    StockRevision:
+      type: object
+      required: [revision]
+      properties:
+        revision: {type: string}

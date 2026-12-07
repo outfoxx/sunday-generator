@@ -26,6 +26,89 @@ import kotlin.io.path.writeText
 
 class OpenApiParameterMetadataTest {
   @Test
+  fun `inline multipart bodies retain their model fields and wire encoding`(
+    @TempDir directory: Path,
+  ) {
+    val source = directory.resolve("upload.yaml")
+    source.writeText(
+      """
+      openapi: 3.1.0
+      info: {title: Orders, version: 1.0.0}
+      paths:
+        /attachments:
+          post:
+            operationId: attachOrder
+            requestBody:
+              content:
+                multipart/form-data:
+                  schema:
+                    type: object
+                    properties:
+                      image: {type: string, format: binary}
+                  encoding:
+                    image: {contentType: image/png}
+            responses: {'204': {description: Uploaded}}
+      """.trimIndent(),
+    )
+    val api = OpenApiToGeneratedApi().convert(source.toUri())
+    val body =
+      requireNotNull(
+        api.services
+          .single()
+          .operations
+          .single()
+          .requestBody,
+      )
+    assertEquals(GeneratedTypeRef.named("AttachOrderRequestBody"), body.type)
+    assertEquals(
+      "binary",
+      api.models
+        .single { it.name == body.type.name }
+        .properties
+        .single()
+        .type.format,
+    )
+    assertEquals(mapOf("image" to mapOf("contentType" to "image/png")), body.multipartEncoding)
+  }
+
+  @Test
+  fun `referenced response headers retain requiredness and wire names`(
+    @TempDir directory: Path,
+  ) {
+    val source = directory.resolve("created.yaml")
+    source.writeText(
+      """
+      openapi: 3.1.0
+      info: {title: Orders, version: 1.0.0}
+      paths:
+        /orders:
+          post:
+            responses:
+              '201':
+                description: Created
+                headers:
+                  Location: {${'$'}ref: '#/components/headers/OrderLocation'}
+                  X-Revision: {schema: {type: integer}}
+      components:
+        headers:
+          OrderLocation: {required: true, schema: {type: string, format: uri-reference}}
+      """.trimIndent(),
+    )
+    val api = OpenApiToGeneratedApi().convert(source.toUri())
+    val response =
+      api.services
+        .single()
+        .operations
+        .single()
+        .responses
+        .single()
+    val headers = response.headers.associateBy { it.serializationName ?: it.name }
+    assertTrue(headers.getValue("Location").required)
+    assertEquals("uri-reference", headers.getValue("Location").type.format)
+    assertFalse(headers.getValue("X-Revision").required)
+  }
+
+  @Test
   fun `promoted parameter schemas retain metadata and independent parameter annotations`(
     @TempDir directory: Path,
   ) {

@@ -25,6 +25,7 @@ import io.outfoxx.sunday.generator.GenerationException
 import io.outfoxx.sunday.generator.GenerationMode
 import io.outfoxx.sunday.generator.Tolerance
 import io.outfoxx.sunday.generator.UnknownFieldPreservation
+import io.outfoxx.sunday.generator.ir.GeneratedApi
 import io.outfoxx.sunday.generator.ir.GeneratedApiIrExporter
 import io.outfoxx.sunday.generator.ir.GeneratedApiIrOptions
 import io.outfoxx.sunday.generator.ir.GeneratedApiIrSource
@@ -43,6 +44,9 @@ import io.outfoxx.sunday.generator.kotlin.KotlinTypeRegistry.Option.JacksonAnnot
 import io.outfoxx.sunday.generator.kotlin.KotlinTypeRegistry.Option.ValidationConstraints
 import io.outfoxx.sunday.generator.kotlin.utils.KotlinProblemLibrary
 import io.outfoxx.sunday.generator.kotlin.utils.KotlinProblemRfc
+import io.outfoxx.sunday.generator.swift.SwiftSundayIrGenerator
+import io.outfoxx.sunday.generator.swift.SwiftSundayOptions
+import io.outfoxx.sunday.generator.swift.SwiftTypeRegistry
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
@@ -337,6 +341,51 @@ abstract class SundayGenerate
       val selection =
         GeneratedOutputSelection(outputCategories.get(), resolvedOutputOwners.map(java.net.URI::create).toSet())
 
+      // Publish a complete successful generation, removing stale packages and disabled
+      // categories while retaining the previous output if generation itself fails.
+      val staging = Files.createTempDirectory(temporaryDir.toPath(), "generated-").toFile()
+      try {
+        if (framework.get() == TargetFramework.Hummingbird) {
+          require(mode == GenerationMode.Server) { "Hummingbird generates Swift server routes" }
+          // Gradle caches the generated sources, so omit the wall-clock timestamp header.
+          val registry = SwiftTypeRegistry(setOf(SwiftTypeRegistry.Option.DefaultIdentifiableTypes))
+          processFiles(source.files.filter { it.isFile }) { api ->
+            val options =
+              SwiftSundayOptions(
+                problemBaseUri.get(),
+                defaultMediaTypes.get(),
+                serviceSuffix.get(),
+                aggregateServices = aggregateServices.get(),
+                aggregateServiceName = aggregateServiceName.orNull,
+                servicesFromTags = servicesFromTags.get(),
+                generateBrokerServices = generateBrokerServices.get(),
+                preserveUnknownFields = preserveUnknownFields.get(),
+                profile = profile.orNull,
+                defaultTolerance = defaultTolerance.get(),
+                generateClientConfig = false,
+                useSundayCore = true,
+                sseServerResponseMode = sseServerResponseMode.get(),
+              )
+            SwiftSundayIrGenerator(api, registry, options, mode).generateServiceTypes()
+          }
+          registry.generateFiles(selection, staging.toPath())
+        } else {
+          val registry = kotlinRegistry(mode)
+          processFiles(source.files.filter { it.isFile }) { api -> generateKotlin(api, registry) }
+          registry.generateFiles(selection, staging.toPath())
+        }
+        GeneratedOutputOwnership.record(staging, path)
+        validateOutputDirectory(outputDirFile)
+        fileSystem.sync {
+          it.from(staging)
+          it.into(outputDirFile)
+        }
+      } finally {
+        fileSystem.delete { it.delete(staging) }
+      }
+    }
+
+    private fun kotlinRegistry(mode: GenerationMode): KotlinTypeRegistry {
       val options = EnumSet.allOf(KotlinTypeRegistry.Option::class.java)
       if (!modelValueEquality.get()) {
         options.remove(KotlinTypeRegistry.Option.ModelValueEquality)
@@ -367,43 +416,22 @@ abstract class SundayGenerate
           problemLibrary.get()
         }
 
-      val typeRegistry =
-        KotlinTypeRegistry(
-          generatedAnnotation.orNull,
-          mode,
-          options,
-          effectiveProblemLibrary,
-          problemRfc.get(),
-          generationTimestamp = generationTimestamp.orNull,
-          applicationMetadata =
-            KotlinApplicationMetadataOptions(
-              enabled = generateApplicationMetadata.get(),
-              serverConfiguration = generateServerConfiguration.get(),
-              clientConfiguration = generateClientConfiguration.get(),
-              serverConfigurationFileName = serverConfigurationFileName.get(),
-              clientConfigurationFileName = clientConfigurationFileName.get(),
-            ),
-        )
-
-      processFiles(
-        source.filter { it.isFile },
-        typeRegistry,
+      return KotlinTypeRegistry(
+        generatedAnnotation.orNull,
+        mode,
+        options,
+        effectiveProblemLibrary,
+        problemRfc.get(),
+        generationTimestamp = generationTimestamp.orNull,
+        applicationMetadata =
+          KotlinApplicationMetadataOptions(
+            enabled = generateApplicationMetadata.get(),
+            serverConfiguration = generateServerConfiguration.get(),
+            clientConfiguration = generateClientConfiguration.get(),
+            serverConfigurationFileName = serverConfigurationFileName.get(),
+            clientConfigurationFileName = clientConfigurationFileName.get(),
+          ),
       )
-
-      // Publish a complete successful generation, removing stale packages and disabled
-      // categories while retaining the previous output if generation itself fails.
-      val staging = Files.createTempDirectory(temporaryDir.toPath(), "generated-").toFile()
-      try {
-        typeRegistry.generateFiles(selection, staging.toPath())
-        GeneratedOutputOwnership.record(staging, path)
-        validateOutputDirectory(outputDirFile)
-        fileSystem.sync {
-          it.from(staging)
-          it.into(outputDirFile)
-        }
-      } finally {
-        fileSystem.delete { it.delete(staging) }
-      }
     }
 
     private fun validateOutputDirectory(outputDirectory: File) {
@@ -446,7 +474,7 @@ abstract class SundayGenerate
 
     private fun processFiles(
       files: Iterable<File>,
-      typeRegistry: KotlinTypeRegistry,
+      generate: (GeneratedApi) -> Unit,
     ) {
 
       val sourceFiles =
@@ -497,60 +525,68 @@ abstract class SundayGenerate
           }
 
         try {
-          when (framework.get()) {
-            TargetFramework.JAXRS ->
-              KotlinJAXRSIrGenerator(
-                api,
-                typeRegistry,
-                KotlinJAXRSOptions(
-                  coroutineFlowMethods = flowCoroutines.get(),
-                  coroutineServiceMethods = coroutines.get(),
-                  reactiveResponseType = reactiveResponseType.orNull,
-                  explicitSecurityParameters = explicitSecurityParameters.get(),
-                  baseUriMode = baseUriMode.orNull,
-                  alwaysUseResponseReturn = alwaysUseResponseReturn.get(),
-                  placement = GeneratedPlacementConfiguration(),
-                  defaultProblemBaseUri = problemBaseUri.get(),
-                  defaultMediaTypes = defaultMediaTypes.get(),
-                  serviceSuffix = serviceSuffix.get(),
-                  quarkus = quarkus.get(),
-                  aggregateServices = aggregateServices.get(),
-                  aggregateServiceName = aggregateServiceName.orNull,
-                  servicesFromTags = servicesFromTags.get(),
-                  generateBrokerServices = generateBrokerServices.get(),
-                  preserveUnknownFields = preserveUnknownFields.get(),
-                  profile = profile.orNull,
-                  defaultTolerance = defaultTolerance.get(),
-                  resourceAdapters = resourceAdapters.get(),
-                  sseServerResponseMode = sseServerResponseMode.get(),
-                  enforceSecuritySchemes = enforceSecuritySchemes.get(),
-                ),
-              ).generateServiceTypes()
-
-            TargetFramework.Sunday ->
-              KotlinSundayIrGenerator(
-                api,
-                typeRegistry,
-                KotlinSundayOptions(
-                  placement = GeneratedPlacementConfiguration(),
-                  defaultProblemBaseUri = problemBaseUri.get(),
-                  defaultMediaTypes = defaultMediaTypes.get(),
-                  serviceSuffix = serviceSuffix.get(),
-                  aggregateServices = aggregateServices.get(),
-                  aggregateServiceName = aggregateServiceName.orNull,
-                  servicesFromTags = servicesFromTags.get(),
-                  generateBrokerServices = generateBrokerServices.get(),
-                  preserveUnknownFields = preserveUnknownFields.get(),
-                  profile = profile.orNull,
-                  defaultTolerance = defaultTolerance.get(),
-                  generateClientConfig = generateClientConfig.get(),
-                ),
-              ).generateServiceTypes()
-          }
+          generate(api)
         } catch (x: GenerationException) {
           logger.error("${x.file}:${x.line}: ${x.message}")
           throw InvalidUserDataException("Sunday source files are invalid")
         }
+      }
+    }
+
+    private fun generateKotlin(
+      api: GeneratedApi,
+      typeRegistry: KotlinTypeRegistry,
+    ) {
+      when (framework.get()) {
+        TargetFramework.JAXRS ->
+          KotlinJAXRSIrGenerator(
+            api,
+            typeRegistry,
+            KotlinJAXRSOptions(
+              coroutineFlowMethods = flowCoroutines.get(),
+              coroutineServiceMethods = coroutines.get(),
+              reactiveResponseType = reactiveResponseType.orNull,
+              explicitSecurityParameters = explicitSecurityParameters.get(),
+              baseUriMode = baseUriMode.orNull,
+              alwaysUseResponseReturn = alwaysUseResponseReturn.get(),
+              placement = GeneratedPlacementConfiguration(),
+              defaultProblemBaseUri = problemBaseUri.get(),
+              defaultMediaTypes = defaultMediaTypes.get(),
+              serviceSuffix = serviceSuffix.get(),
+              quarkus = quarkus.get(),
+              aggregateServices = aggregateServices.get(),
+              aggregateServiceName = aggregateServiceName.orNull,
+              servicesFromTags = servicesFromTags.get(),
+              generateBrokerServices = generateBrokerServices.get(),
+              preserveUnknownFields = preserveUnknownFields.get(),
+              profile = profile.orNull,
+              defaultTolerance = defaultTolerance.get(),
+              resourceAdapters = resourceAdapters.get(),
+              sseServerResponseMode = sseServerResponseMode.get(),
+              enforceSecuritySchemes = enforceSecuritySchemes.get(),
+            ),
+          ).generateServiceTypes()
+
+        TargetFramework.Sunday ->
+          KotlinSundayIrGenerator(
+            api,
+            typeRegistry,
+            KotlinSundayOptions(
+              placement = GeneratedPlacementConfiguration(),
+              defaultProblemBaseUri = problemBaseUri.get(),
+              defaultMediaTypes = defaultMediaTypes.get(),
+              serviceSuffix = serviceSuffix.get(),
+              aggregateServices = aggregateServices.get(),
+              aggregateServiceName = aggregateServiceName.orNull,
+              servicesFromTags = servicesFromTags.get(),
+              generateBrokerServices = generateBrokerServices.get(),
+              preserveUnknownFields = preserveUnknownFields.get(),
+              profile = profile.orNull,
+              defaultTolerance = defaultTolerance.get(),
+              generateClientConfig = generateClientConfig.get(),
+            ),
+          ).generateServiceTypes()
+        TargetFramework.Hummingbird -> error("Expected a Kotlin framework")
       }
     }
   }

@@ -1,0 +1,16 @@
+pluginManagement {
+  includeBuild('../..')
+  repositories {
+    mavenCentral()
+    gradlePluginPortal()
+    maven {
+      url = uri('https://repository.mulesoft.org/nexus/content/repositories/public/')
+      content {
+        includeGroup('com.github.amlorg')
+        includeGroup('org.mule.syaml')
+        includeGroup('org.mule.common')
+      }
+    }
+  }
+}
+rootProject.name = 'shared-orders'

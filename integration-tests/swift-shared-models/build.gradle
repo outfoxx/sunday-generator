@@ -1,0 +1,32 @@
+import io.outfoxx.sunday.generator.GeneratedTypeCategory
+import io.outfoxx.sunday.generator.GenerationMode
+import io.outfoxx.sunday.generator.gradle.TargetFramework
+import io.outfoxx.sunday.generator.ir.GeneratedSseServerResponseMode
+
+buildscript {
+  configurations.classpath.resolutionStrategy.dependencySubstitution {
+    substitute(module('com.github.everit-org.json-schema:org.everit.json.schema'))
+      .using(module('com.github.erosb:everit-json-schema:1.12.2'))
+  }
+}
+
+plugins { id 'io.outfoxx.sunday-generator' }
+
+sundayGenerations {
+  ordersServer {
+    source.set(files('orders.yaml', 'order-events.raml'))
+    framework.set(TargetFramework.Hummingbird)
+    mode.set(GenerationMode.Server)
+    profile.set('deadline-test')
+    sseServerResponseMode.set(GeneratedSseServerResponseMode.OUTBOUND_EVENT)
+    outputCategories.set([GeneratedTypeCategory.Service])
+  }
+  rawOrdersServer {
+    source.set(files('order-events.raml'))
+    framework.set(TargetFramework.Hummingbird)
+    mode.set(GenerationMode.Server)
+    serviceSuffix.set('RawAPI')
+    sseServerResponseMode.set(GeneratedSseServerResponseMode.RAW)
+    outputCategories.set([GeneratedTypeCategory.Service])
+  }
+}

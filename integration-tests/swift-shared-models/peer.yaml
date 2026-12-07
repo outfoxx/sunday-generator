@@ -1,0 +1,22 @@
+openapi: 3.1.0
+info: {title: Peer, version: '1'}
+x-sunday-apiId: peer
+x-sunday-placement:
+  swift:
+    module: OrdersModels
+    client: {services: {module: OrdersClient}}
+    server: {services: {module: OrdersServer}}
+paths:
+  /access/peer:
+    get:
+      operationId: peerOrder
+      security: [{peer: []}]
+      responses:
+        '200':
+          description: Order visible to the caller
+          content:
+            application/json:
+              schema: {$ref: 'orders.yaml#/components/schemas/Order'}
+components:
+  securitySchemes:
+    peer: {type: mutualTLS}

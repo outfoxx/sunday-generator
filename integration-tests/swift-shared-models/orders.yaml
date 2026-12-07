@@ -1,0 +1,570 @@
+openapi: 3.1.0
+info: {title: Orders, version: '1'}
+x-sunday-apiId: orders
+x-sunday-problemBaseUri: https://example.org/problems/
+x-sunday-problemTypes:
+  order-busy: {status: 503, title: Order busy, detail: Order temporarily unavailable}
+x-sunday-placement:
+  swift:
+    module: OrdersModels
+    client: {services: {module: OrdersClient}}
+    server: {services: {module: OrdersServer}}
+paths:
+  /downloads/{downloadId}:
+    parameters:
+      - {in: path, name: downloadId, required: true, schema: {type: string}}
+    get:
+      operationId: streamDownload
+      responses:
+        '200':
+          description: Raw file contents
+          x-sunday-streaming: server
+          content:
+            application/octet-stream: {schema: {type: string, format: binary}}
+    put:
+      operationId: releaseDownload
+      responses:
+        '204': {description: Allow the producer to write its final bytes}
+  /downloads/{downloadId}/state:
+    parameters:
+      - {in: path, name: downloadId, required: true, schema: {type: string}}
+    get:
+      operationId: downloadState
+      responses:
+        '200':
+          description: Current producer state
+          content:
+            application/json: {schema: {type: string}}
+  /stream-uploads/{uploadId}:
+    parameters:
+      - {in: path, name: uploadId, required: true, schema: {type: string}}
+    post:
+      operationId: streamUpload
+      parameters:
+        - {in: query, name: scenario, required: true, schema: {type: string}}
+      x-sunday-policy:
+        server:
+          retry: {maxRetries: 2, jitter: PT0S}
+      x-sunday-problems: [order-busy]
+      requestBody:
+        required: true
+        x-sunday-streaming: true
+        content:
+          application/octet-stream: {schema: {type: string, format: binary}}
+      responses:
+        '200':
+          description: Byte count and FNV-1a checksum of the upload
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/UploadReceipt'}}
+    get:
+      operationId: uploadProgress
+      responses:
+        '200':
+          description: Upload attempts, bytes consumed, and active handlers
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/UploadProgress'}}
+  /entities/upload:
+    post:
+      operationId: uploadOrderFile
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/OrderUpload'}
+            encoding:
+              attachment: {contentType: application/octet-stream}
+      responses:
+        '200':
+          description: The fields and file received by the delegate
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/OrderUpload'}}
+  /entities/fields/{ids}:
+    get:
+      operationId: collectFields
+      parameters:
+        - {in: path, name: ids, required: true, schema: {type: array, items: {type: integer}}}
+        - {in: query, name: labels, required: true, style: pipeDelimited, explode: false, schema: {type: array, minItems: 2, items: {type: string}}}
+        - {in: query, name: words, required: true, style: spaceDelimited, explode: false, schema: {type: array, items: {type: string}}}
+        - {in: query, name: filter, required: true, style: deepObject, explode: true, schema: {$ref: '#/components/schemas/FieldFilter'}}
+      responses:
+        '200':
+          description: Bound values in declaration order
+          content:
+            application/json: {schema: {type: array, items: {type: string}}}
+  /entities/paths/{labels}/{codes}:
+    get:
+      operationId: collectPathFields
+      parameters:
+        - {in: path, name: labels, required: true, style: label, explode: true, schema: {type: array, items: {type: string}}}
+        - {in: path, name: codes, required: true, style: matrix, explode: true, schema: {type: array, items: {type: integer}}}
+      responses:
+        '200':
+          description: Decoded path arguments
+          content:
+            application/json: {schema: {type: array, items: {type: string}}}
+  /entities/order:
+    get:
+      operationId: readOrderForm
+      responses:
+        '200':
+          description: Form-encoded order fields
+          content:
+            application/x-www-form-urlencoded: {schema: {$ref: '#/components/schemas/OrderForm'}}
+    post:
+      operationId: submitEntity
+      parameters:
+        - {in: query, name: copies, required: true, schema: {type: integer, minimum: 2, multipleOf: 2}}
+      requestBody:
+        required: false
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/Order'}}
+          application/cbor: {schema: {$ref: '#/components/schemas/Order'}}
+      responses:
+        '200':
+          description: Submitted order or default when absent
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Order'}}
+            application/cbor: {schema: {$ref: '#/components/schemas/Order'}}
+    put:
+      operationId: submitOrderForm
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded: {schema: {$ref: '#/components/schemas/OrderForm'}}
+      responses:
+        '200':
+          description: Decoded form as CBOR
+          content:
+            application/cbor: {schema: {$ref: '#/components/schemas/OrderForm'}}
+  /entities/image:
+    post:
+      operationId: echoImageType
+      parameters:
+        - {in: header, name: Content-Type, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          image/*: {schema: {type: string, format: binary}}
+      responses:
+        '200':
+          description: Received media type and byte count
+          content:
+            application/json: {schema: {type: string}}
+  /entities/bytes:
+    delete:
+      operationId: clearBytes
+      responses:
+        '200': {description: Cleared}
+    post:
+      operationId: echoBytes
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: {schema: {type: string, format: binary}}
+      responses:
+        '200':
+          description: Identical bytes
+          content:
+            application/octet-stream: {schema: {type: string, format: binary}}
+  /breaker-orders/{attemptId}:
+    parameters:
+      - {in: path, name: attemptId, required: true, schema: {type: string}}
+    x-sunday-policy:
+      server:
+        circuitBreaker: {requestVolumeThreshold: 4, failureRatio: 0.75, delay: PT30S, successThreshold: 2}
+      profiles: {deadline-test: {server: {circuitBreaker: {delay: PT1S}}}}
+    get:
+      operationId: breakerOrder
+      parameters:
+        - {in: query, name: outcome, required: true, schema: {type: string}}
+      x-sunday-problems: [order-busy]
+      x-sunday-policy:
+        server:
+          timeout: PT1S
+          rateLimit: {value: 1000}
+          retry: {maxRetries: 1, jitter: PT0S, retryOn: [io.smallrye.faulttolerance.api.RateLimitException], abortOn: [org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException]}
+          circuitBreaker:
+            failOn: [{problem: order-busy}, {problem: MissingOrderProblem}, io.smallrye.faulttolerance.api.RateLimitException]
+            skipOn: [{problem: MissingOrderProblem}]
+      responses:
+        '200':
+          description: Completed order
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '404':
+          description: Missing order
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/MissingOrderProblem'}
+    post:
+      operationId: independentOrder
+      responses:
+        '200':
+          description: Independently guarded order
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+    put:
+      operationId: breakerCalls
+      x-sunday-policy: {server: {circuitBreaker: false}}
+      responses:
+        '200':
+          description: GET delegate calls for this ID
+          content:
+            application/json:
+              schema: {type: integer}
+  /limited-orders/{attemptId}:
+    parameters:
+      - {in: path, name: attemptId, required: true, schema: {type: string}}
+    x-sunday-policy:
+      server: {rateLimit: {value: 4, window: PT1S, type: ROLLING}}
+      profiles: {deadline-test: {server: {rateLimit: {value: 1}}}}
+    get:
+      operationId: limitedOrder
+      parameters:
+        - {in: query, name: busy, required: true, schema: {type: boolean}}
+      x-sunday-problems: [order-busy]
+      x-sunday-policy:
+        server:
+          timeout: PT1S
+          retry: {maxRetries: 1, jitter: PT0S, retryOn: [{problem: order-busy}], abortOn: [io.smallrye.faulttolerance.api.RateLimitException]}
+      responses:
+        '200':
+          description: Admitted order
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+    post:
+      operationId: submitLimitedOrder
+      responses:
+        '200':
+          description: Admitted submission
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+    put:
+      operationId: readLimitedOrderCalls
+      x-sunday-policy: {server: {rateLimit: false}}
+      responses:
+        '200':
+          description: Delegate calls for this ID
+          content:
+            application/json:
+              schema: {type: integer}
+  /retries/{attemptId}:
+    parameters:
+      - {in: path, name: attemptId, required: true, schema: {type: string}}
+    post:
+      operationId: retryOrder
+      x-sunday-problems: [order-busy]
+      x-sunday-policy:
+        server:
+          timeout: PT0.1S
+          retry:
+            maxRetries: 0
+            delay: PT0.003S
+            jitter: PT0.001S
+            maxDuration: PT5S
+            retryOn: [{problem: order-busy}, {problem: MissingOrderProblem}, org.eclipse.microprofile.faulttolerance.exceptions.TimeoutException]
+            abortOn: [{problem: MissingOrderProblem}]
+        profiles: {deadline-test: {server: {retry: {maxRetries: 2}}}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Order'}
+      responses:
+        '200':
+          description: Recovered order
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '404':
+          description: Missing order
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/MissingOrderProblem'}
+    get:
+      operationId: retryAttempts
+      responses:
+        '200':
+          description: Delegate calls for this request ID
+          content:
+            application/json:
+              schema: {type: integer}
+  /deadlines/{attemptId}:
+    parameters:
+      - {in: path, name: attemptId, required: true, schema: {type: string}}
+    x-sunday-policy:
+      server: {timeout: PT5S}
+      profiles: {deadline-test: {server: {timeout: PT0.100000001S}}}
+    post:
+      operationId: attemptOrder
+      parameters:
+        - {in: query, name: slow, required: true, schema: {type: boolean}}
+      responses:
+        '200':
+          description: Order returned before the deadline
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+    get:
+      operationId: timeoutActivity
+      x-sunday-policy: {server: {timeout: false}}
+      responses:
+        '200':
+          description: Delegate activity for this attempt
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TimeoutActivity'}
+  /order:
+    get:
+      operationId: getOrder
+      responses:
+        '200':
+          description: Order
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '404':
+          description: Missing order
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/MissingOrderProblem'}
+    patch:
+      operationId: patchOrder
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: '#/components/schemas/Order'}
+      responses:
+        '204': {description: Updated}
+  /orders:
+    post:
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Order'}
+      responses:
+        '201':
+          description: Order created
+          headers:
+            Location: {$ref: '#/components/headers/OrderLocation'}
+            X-Revision: {schema: {type: integer, minimum: 1}}
+            X-Tags: {schema: {type: array, items: {type: string}}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '204': {description: No change}
+        '404':
+          description: Parent order missing
+          headers:
+            X-Parent-Id: {required: true, schema: {type: integer}}
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/MissingOrderProblem'}
+  /orders/events:
+    get:
+      operationId: watchOrders
+      parameters:
+        - {in: query, name: limit, schema: {type: integer}}
+      responses:
+        '200':
+          description: Live order updates
+          content:
+            text/event-stream:
+              schema: {$ref: '#/components/schemas/Order'}
+  /orders/subscriptions/{subscriptionId}:
+    parameters:
+      - {in: path, name: subscriptionId, required: true, schema: {type: string}}
+    get:
+      operationId: subscribeOrders
+      responses:
+        '200':
+          description: A current order followed by updates as they are published
+          content:
+            text/event-stream:
+              schema: {$ref: '#/components/schemas/Order'}
+    post:
+      operationId: publishOrderUpdate
+      responses:
+        '204': {description: Notified active subscribers}
+    delete:
+      operationId: cancelOrderSubscription
+      responses:
+        '200':
+          description: Subscription activity after the cancelled producers exit
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SubscriptionActivity'}
+  /orders/subscriptions/{subscriptionId}/activity:
+    parameters:
+      - {in: path, name: subscriptionId, required: true, schema: {type: string}}
+    get:
+      operationId: getSubscriptionActivity
+      responses:
+        '200':
+          description: Delegate subscriptions and events produced for this feed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SubscriptionActivity'}
+  /orders/resumable:
+    get:
+      operationId: resumeOrders
+      parameters:
+        - {in: header, name: Last-Event-ID, schema: {type: string}}
+      responses:
+        '200':
+          description: Order updates beginning after the last received event
+          content:
+            text/event-stream:
+              schema: {$ref: '#/components/schemas/Order'}
+  /orders/parameters:
+    get:
+      operationId: inspectParameters
+      parameters:
+        - {in: query, name: search, required: true, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, default: 2}}
+        - {in: query, name: active, schema: {type: boolean}}
+        - {in: query, name: tag, schema: {type: array, items: {type: string}}}
+        - {in: query, name: sort, explode: false, schema: {type: array, items: {type: string}}}
+        - {in: header, name: X-Request-Id, required: true, schema: {type: string}}
+        - {in: header, name: X-Weights, schema: {type: array, items: {type: integer}}}
+        - {in: cookie, name: session-id, required: true, schema: {type: string}}
+        - {in: cookie, name: visits, schema: {type: integer}}
+      responses:
+        '200':
+          description: Values received by the delegate
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReceivedParameters'}
+  /orders/{orderId}:
+    put:
+      operationId: putOrder
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Order'}
+      responses:
+        '200':
+          description: Updated order
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '404':
+          description: Missing order
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/MissingOrderProblem'}
+components:
+  headers:
+    OrderLocation: {required: true, schema: {type: string, format: uri-reference}}
+  schemas:
+    UploadReceipt:
+      type: object
+      required: [size, checksum]
+      properties:
+        size: {type: integer}
+        checksum: {type: string}
+    UploadProgress:
+      type: object
+      required: [attempts, bytesRead, active]
+      properties:
+        attempts: {type: integer}
+        bytesRead: {type: integer}
+        active: {type: integer}
+    FieldFilter:
+      type: object
+      required: [name, count]
+      properties:
+        name: {type: string}
+        count: {type: integer, minimum: 1}
+    OrderUpload:
+      type: object
+      additionalProperties: false
+      required: [caption, attachment]
+      properties:
+        caption: {type: string}
+        labels: {type: array, items: {type: string}}
+        attachment: {type: string, format: binary}
+    OrderForm:
+      type: object
+      required: [quantity, note, labels]
+      properties:
+        quantity: {type: integer, minimum: 1}
+        note: {type: string}
+        labels: {type: array, items: {type: string}}
+    Order:
+      type: object
+      required: [quantity]
+      properties:
+        quantity: {type: integer, minimum: 1, multipleOf: 2}
+        note: {type: [string, 'null']}
+        fulfillment: {$ref: '#/components/schemas/Fulfillment'}
+    ProtectedDownloadActivity:
+      type: object
+      required: [attempts, opened, active, outcome]
+      properties:
+        attempts: {type: integer}
+        opened: {type: integer}
+        active: {type: integer}
+        outcome: {type: string}
+    TimeoutActivity:
+      type: object
+      required: [active, cancelled, completed]
+      properties:
+        active: {type: integer}
+        cancelled: {type: integer}
+        completed: {type: integer}
+    SubscriptionActivity:
+      type: object
+      required: [opened, active, produced]
+      properties:
+        opened: {type: integer}
+        active: {type: integer}
+        produced: {type: integer}
+    ReceivedParameters:
+      type: object
+      required: [search, page, requestId, sessionId]
+      properties:
+        search: {type: string}
+        page: {type: integer}
+        active: {type: boolean}
+        tag: {type: array, items: {type: string}}
+        sort: {type: array, items: {type: string}}
+        requestId: {type: string}
+        weights: {type: array, items: {type: integer}}
+        sessionId: {type: string}
+        visits: {type: integer}
+    Fulfillment:
+      type: object
+      required: [kind]
+      discriminator:
+        propertyName: kind
+        mapping: {pickup: '#/components/schemas/Pickup'}
+      properties:
+        kind: {type: string}
+    Pickup:
+      allOf:
+        - {$ref: '#/components/schemas/Fulfillment'}
+        - type: object
+          required: [store]
+          properties:
+            store: {type: string}
+    MissingOrderProblem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: {type: string, format: uri, const: 'https://example.org/problems/missing-order'}
+        title: {type: string, const: Missing order}
+        status: {type: integer, const: 404}

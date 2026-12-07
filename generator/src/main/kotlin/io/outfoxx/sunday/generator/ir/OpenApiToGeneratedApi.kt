@@ -241,7 +241,7 @@ class OpenApiToGeneratedApi(
               method = method.uppercase(),
               path = path,
               parameters = pathParameters + operation.listValue("parameters").mapNotNull { value -> parameter(value) },
-              requestBody = requestBody(operation, localModels),
+              requestBody = requestBody(operation, operationId, localModels),
               responses = responses(operation, operationId, seed.serviceLabel, localModels),
               problems = operation.problemRefs(),
               nullify = operation.nullify(),
@@ -340,6 +340,7 @@ class OpenApiToGeneratedApi(
 
   private fun OpenApiSourceDocument.requestBody(
     operation: Map<*, *>,
+    operationId: String,
     localModels: MutableMap<String, GeneratedModel>,
   ): GeneratedPayload? {
     val requestBody = operation.mapValue("requestBody") ?: return null
@@ -347,11 +348,18 @@ class OpenApiToGeneratedApi(
       return null
     }
     val content = requestBody.content()
+    val multipart = content.keys.firstOrNull { it.substringBefore(';').trim().equals("multipart/form-data", true) }
     val payloads =
       content.mapNotNull { (mediaType, media) ->
         val schema = media.mapValue("schema") ?: return@mapNotNull null
         GeneratedPayloadOption(
-          type = schemaTypeRef(schema, null, null, localModels),
+          type =
+            schemaTypeRef(
+              schema,
+              (operationId.toUpperCamelCase() + "RequestBody").takeIf { mediaType == multipart },
+              null,
+              localModels,
+            ),
           mediaTypes = listOf(mediaType),
         )
       }
@@ -363,6 +371,15 @@ class OpenApiToGeneratedApi(
       examples = content.flatMap { (mediaType, media) -> media.examples(mediaType) },
       streaming = requestBody.modeFlag("x-sunday-streaming"),
       required = requestBody["required"] == true,
+      multipartEncoding =
+        content[multipart]
+          ?.mapValue("encoding")
+          .orEmpty()
+          .entries
+          .associate { (property, encoding) ->
+            property.toString() to
+              (encoding as? Map<*, *>).orEmpty().entries.associate { it.key.toString() to it.value }
+          },
       documentation = documentation(description = requestBody["description"] as? String),
     )
   }
@@ -414,6 +431,7 @@ class OpenApiToGeneratedApi(
             },
           examples = content.flatMap { (mediaType, media) -> media.examples(mediaType) },
           documentation = documentation(description = response["description"] as? String),
+          streaming = response.modeFlag("x-sunday-streaming"),
         )
       }
 
@@ -1134,12 +1152,17 @@ class OpenApiToGeneratedApi(
     val wireName = nameValue as? String ?: return null
     val header = (value as? Map<*, *>).orEmpty()
     val generatedName = wireName.toLowerCamelCase()
+    val schema = header.mapValue("schema").orEmpty()
+    val effectiveSchema = resolveSchema(schema)
     return GeneratedParameter(
       name = generatedName,
       location = GeneratedParameter.Location.HEADER,
-      type = schemaTypeRef(header.mapValue("schema").orEmpty(), generatedName.toUpperCamelCase(), null),
+      type = schemaTypeRef(schema, generatedName.toUpperCamelCase(), null),
+      required = header["required"] == true,
       serializationName = wireName.takeUnless { it == generatedName },
-      encoding = GeneratedParameterEncoding(style = "simple"),
+      encoding = GeneratedParameterEncoding(style = header["style"] as? String ?: "simple"),
+      validation = validation(effectiveSchema),
+      constantValue = effectiveSchema.constantValue(),
       examples = header.examples(),
       documentation = documentation(description = header["description"] as? String),
     )
@@ -1553,7 +1576,7 @@ class OpenApiToGeneratedApi(
 
   private fun validation(schema: Map<*, *>): Map<String, String> =
     buildMap {
-      listOf("minLength", "maxLength", "pattern", "minimum", "maximum", "minItems", "maxItems")
+      listOf("minLength", "maxLength", "pattern", "minimum", "maximum", "multipleOf", "minItems", "maxItems")
         .forEach { key -> schema[key]?.let { put(key, it.formatConstraint()) } }
       schema["uniqueItems"]?.takeIf { it == true }?.let { put("uniqueItems", it.toString()) }
     }

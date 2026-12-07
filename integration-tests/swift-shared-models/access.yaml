@@ -1,0 +1,61 @@
+openapi: 3.1.0
+info: {title: Access, version: '1'}
+x-sunday-apiId: access
+x-sunday-placement:
+  swift:
+    module: OrdersModels
+    client: {services: {module: OrdersClient}}
+    server: {services: {module: OrdersServer}}
+paths:
+  /access/orders/{orderId}:
+    get:
+      operationId: inspectOrder
+      security: [{oauth: [read], tenant: []}, {password: [inspect]}]
+      parameters:
+        - {in: path, name: orderId, required: true, schema: {type: integer}}
+      x-sunday-zanzibar:
+        userType: user
+        objectType: order
+        pathParam: orderId
+        relation: viewer
+        user-source: {jwt: {claims: [account], principal-fallback: true}}
+      responses:
+        '200':
+          description: Order visible to the caller
+          content:
+            application/json:
+              schema: {$ref: 'orders.yaml#/components/schemas/Order'}
+  /access/openid:
+    get:
+      operationId: identifiedOrder
+      security: [{oidc: [read]}]
+      responses:
+        '200':
+          description: Order visible to the caller
+          content:
+            application/json:
+              schema: {$ref: 'orders.yaml#/components/schemas/Order'}
+  /access/keys:
+    get:
+      operationId: keyedOrder
+      security: [{queryKey: [], cookieKey: []}]
+      responses:
+        '200':
+          description: Order visible to the caller
+          content:
+            application/json:
+              schema: {$ref: 'orders.yaml#/components/schemas/Order'}
+components:
+  securitySchemes:
+    oauth:
+      type: oauth2
+      flows: {clientCredentials: {tokenUrl: 'https://example.org/token', scopes: {read: Read orders}}}
+      x-sunday-security: {client: {provider: oauth, flow: external}}
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://example.org/.well-known/openid-configuration
+      x-sunday-security: {client: {provider: oidc, flow: external}}
+    tenant: {type: apiKey, in: header, name: X-Tenant}
+    password: {type: http, scheme: basic}
+    queryKey: {type: apiKey, in: query, name: q-key}
+    cookieKey: {type: apiKey, in: cookie, name: c-key}

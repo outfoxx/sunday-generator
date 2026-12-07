@@ -136,4 +136,57 @@ preserve nonempty binary downloads by their native `ByteArray`/`Data` return typ
 responses with their no-data errors. TypeScript and Python accept empty successful 200 binary bodies. These empty-body
 contracts are tested explicitly; byte-preservation parity does not imply identical empty-body behavior.
 
+### Swift Hummingbird HTTP bindings
+
+A generated Hummingbird delegate receives an optional value for an optional request entity.
+An absent entity reaches the delegate as `nil`. An explicit binary Content-Type permits a
+zero-byte upload. With `-use-sunday-core`, the generated Swift client also accepts an empty
+successful response for a declared binary schema. A response declared without an entity can
+complete with HTTP 200 or 204.
+
+Routes can offer JSON and CBOR for the same model. The response follows Accept quality values,
+specific exclusions, and wildcards. Equal preferences use declaration order. An incompatible
+Accept produces 406. The server checks request Content-Type against the declared media ranges
+and parameters, including wildcards for raw bytes. Unsupported media produces 415 and malformed
+input produces 400. URL-encoded form requests, form responses and deep-object queries use the schema to decode
+scalar types, nested fields and repeated array values. Bracketed and unbracketed arrays are supported.
+
+For `multipart/form-data` uploads, the Swift client accepts a generated request model and the
+Hummingbird delegate receives that same type. String fields use UTF-8, array elements repeat
+the part name, and `string` fields with `format: binary` carry raw `Data`. The client supplies
+a filename equal to the binary field's wire name. OpenAPI `encoding.<field>.contentType` can
+select a concrete part media type. Uploads are buffered under Hummingbird's configured
+`maxUploadSize`. Missing required parts, repeated singleton fields, and malformed bodies produce 400.
+
+For raw uploads, set `x-sunday-streaming: true` on an OpenAPI request body with an
+`application/octet-stream` representation and a binary string schema. The generated
+client accepts a streaming body and the Hummingbird delegate reads `Data` chunks from
+`SundayUploadBody`. A declared length over `maxUploadSize` produces 413 before
+delegation. For an unknown length the server counts bytes as they arrive, including
+any tail the delegate leaves unread on success. A failed delegate can be retried
+until it first reads from the body. Once reading begins, the error propagates.
+
+For raw downloads, set `x-sunday-streaming: server` on the OpenAPI **response**
+with a successful status and an `application/octet-stream` binary schema. The
+delegate returns a `SundayDownloadBody`. Its producer starts after content negotiation.
+Await each `write(data)` to respect backpressure and release producer resources in
+`defer`. A disconnect cancels the producer even while it is waiting between writes.
+On protected routes, the producer sees the same verified `SundaySecurity.Identity.current`
+as the delegate, including after suspension. A configured server retry can repeat
+delegate setup. Once the response has started, a producer error terminates the transfer.
+Use the `contentLength:` initializer for a known-size file. URLSession can report normal EOF
+for an interrupted chunked response of unknown size.
+
+On a generated Swift binary operation, use `try await operation.download { chunk in … }`
+with a `DownloadTransport` such as `URLSessionTransport`. The receiver gets ordered
+`Data` chunks as they arrive. Chunk boundaries depend on the transport. The call
+returns response metadata at EOF and cancelling its task closes the transfer.
+`execute()` still returns the complete `Data` value.
+
+Path parameters support simple, label, and matrix scalars and lists. Query lists support repeated
+fields and comma, space, and pipe delimiters. Header and cookie arguments retain their declared
+defaults and constraints. Request validation runs before delegation. Representations requiring
+different delegate types, recursive URL-encoded form schemas, and inherited or discriminated
+form objects currently fail generation with an operation diagnostic.
+
 Package defaults and overrides are configured in [declaration placement](declaration-placement.md).

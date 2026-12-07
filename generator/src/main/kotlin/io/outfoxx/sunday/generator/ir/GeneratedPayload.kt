@@ -31,6 +31,9 @@ data class GeneratedPayload(
   /** Whether a request must contain an entity, independently of its schema nullability. */
   @get:JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = RequiredByDefault::class)
   val required: Boolean = true,
+  /** OpenAPI Encoding Objects keyed by multipart property wire name. */
+  @get:JsonInclude(JsonInclude.Include.NON_EMPTY)
+  val multipartEncoding: Map<String, Map<String, Any?>> = emptyMap(),
 ) {
   /** Omits the legacy default while retaining false under the IR mapper's NON_DEFAULT policy. */
   class RequiredByDefault {

@@ -1,0 +1,39 @@
+#%RAML 1.0
+title: Orders
+annotationTypes:
+  sunday.apiId: string
+  sunday.eventStream: string
+  sunday.placement: object
+  sunday.group: string
+(sunday.apiId): orders
+(sunday.placement):
+  swift:
+    module: OrdersModels
+    client: {services: {module: OrdersClient}}
+    server: {services: {module: OrdersServer}}
+types:
+  OrderChange:
+    type: object
+    discriminator: kind
+    properties:
+      kind: string
+      orderId: integer
+  OrderPlaced:
+    type: OrderChange
+    discriminatorValue: order.placed
+    properties:
+      quantity: integer
+  OrderCancelled:
+    type: OrderChange
+    discriminatorValue: order.cancelled
+    properties:
+      reason: string
+/orders/changes:
+  (sunday.group): Orders
+  get:
+    displayName: watchOrderChanges
+    (sunday.eventStream): discriminated
+    responses:
+      200:
+        body:
+          text/event-stream: OrderPlaced | OrderCancelled
