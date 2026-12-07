@@ -46,6 +46,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
+@SwiftTest
 class SwiftHummingbirdGenerationTest {
   private val operation = GeneratedOperation("getOrder", "GET", "/order", responses = listOf(GeneratedResponse(204)))
 

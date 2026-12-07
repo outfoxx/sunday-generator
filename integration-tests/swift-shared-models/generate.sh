@@ -52,13 +52,16 @@ mkdir -p "$dest/PeerServer"
 cp "$dest/PeerServer/OrdersServer/"*.swift "$dest/Server/OrdersServer/"
 
 # Compile each supported frontend independently and a composed, split-service contract.
-raml="$fixture/../../generator/src/test/resources/raml/ir/composition-identity.raml"
+resources="$fixture/../../generator/src/test/resources"
+raml="$resources/raml/ir/composition-identity.raml"
 asyncapi="$fixture/frontends/counts.asyncapi.yaml"
 openapi="$fixture/frontends/stock.openapi.yaml"
-for target in RamlServer ComposedServer; do
+for target in RamlServer ComposedServer MixedParametersServer CraftProjectServer; do
   case "$target" in
     RamlServer) inputs=("$raml");;
     ComposedServer) inputs=("$raml" "$openapi" "$asyncapi");;
+    MixedParametersServer) inputs=("$resources/raml/resource-gen/req-mixed-params-inline-types.raml");;
+    CraftProjectServer) inputs=("$resources/raml/ir/craft-project.raml");;
   esac
   mkdir -p "$dest/$target"
   "$cli" swift/hummingbird -aggregate-services -aggregate-service-name CraftRoutes \
