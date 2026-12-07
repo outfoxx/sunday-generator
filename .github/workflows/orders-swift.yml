@@ -18,13 +18,13 @@ on:
   workflow_dispatch:
     inputs:
       swift_sha:
-        description: Full sunday-swift commit SHA
-        required: true
+        description: Override the fixture’s pinned sunday-swift commit SHA
+        required: false
         type: string
   workflow_call:
     inputs:
       swift_sha:
-        required: true
+        required: false
         type: string
 
 permissions:
@@ -33,30 +33,34 @@ permissions:
 env:
   FIXTURE: sunday-generator/integration-tests/swift-shared-models
   LINUX_IMAGE: swift:6.4.2
-  SWIFT_SHA: ${{ inputs.swift_sha || vars.ORDERS_SWIFT_SHA }}
 
 jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-    - &pins
-      name: Require an immutable runtime revision
-      run: |
-        if ! [[ $SWIFT_SHA =~ ^[0-9a-fA-F]{40}$ ]]; then
-          echo "::error::Set ORDERS_SWIFT_SHA or pass swift_sha with a published sunday-swift commit."
-          exit 1
-        fi
     - &generator
       uses: actions/checkout@v4
       with:
         path: sunday-generator
         persist-credentials: false
+    - &revision
+      name: Select the Swift Orders runtime
+      id: revision
+      env:
+        SWIFT_OVERRIDE: ${{ inputs.swift_sha }}
+      run: |
+        sha=${SWIFT_OVERRIDE:-$(cat "$FIXTURE/sunday-swift.rev")}
+        if ! [[ $sha =~ ^[0-9a-fA-F]{40}$ ]]; then
+          echo "::error::Expected a full sunday-swift commit SHA."
+          exit 1
+        fi
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
     - &runtime
       uses: actions/checkout@v4
       with:
         repository: outfoxx/sunday-swift
-        ref: ${{ env.SWIFT_SHA }}
+        ref: ${{ steps.revision.outputs.sha }}
         path: sunday-swift
         persist-credentials: false
     - &java
@@ -85,8 +89,8 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 75
     steps:
-    - *pins
     - *generator
+    - *revision
     - *runtime
     - *java
     - name: Select Swift toolchain

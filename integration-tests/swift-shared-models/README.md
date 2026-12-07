@@ -1,17 +1,19 @@
 # Shared Orders client and Hummingbird server
 
-The **Swift Orders fixture** workflow accepts a full commit SHA for `outfoxx/sunday-swift`
-and uses the generator revision selected for the run. For pushes and pull requests,
-set the repository variable `ORDERS_SWIFT_SHA` to the published runtime commit. It builds the CLI and runs
+The **Swift Orders fixture** workflow checks out `outfoxx/sunday-swift` at the
+commit in [sunday-swift.rev](sunday-swift.rev). Update that file to a fetchable
+commit when changing the runtime. Manual and reusable workflow runs can override
+the pin with the optional `swift_sha` input. The workflow builds the CLI and runs
 both Gradle Hummingbird tasks on each OS. SwiftPM compiles both sets of server
 sources before CI compares them. The fixture enables `HummingbirdServer` and
 locks its remote dependencies in `Package.resolved`. A second consumer builds
 the generated client on macOS and the shared models on Linux with default traits.
 
-For a local run, place clean `sunday-generator` and `sunday-swift` checkouts in
-an otherwise empty workspace. From the generator root run:
+To reproduce CI from a clean generator checkout, run these commands from its root:
 
 ```sh
+git clone --no-checkout https://github.com/outfoxx/sunday-swift.git ../sunday-swift
+git -C ../sunday-swift checkout --detach "$(cat integration-tests/swift-shared-models/sunday-swift.rev)"
 integration-tests/swift-shared-models/ci-generate.sh
 integration-tests/swift-shared-models/ci-test.sh
 ```
