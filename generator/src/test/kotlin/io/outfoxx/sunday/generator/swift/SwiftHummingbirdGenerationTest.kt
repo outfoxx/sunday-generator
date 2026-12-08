@@ -166,6 +166,15 @@ class SwiftHummingbirdGenerationTest {
     assertTrue(error.message.orEmpty().contains("HTTP server security policy for 'getOrder'"))
     generate(scoped, servers = listOf(first, second.copy(protocol = "mqtt")))
     generate(scoped.copy(serverAuth = scoped.serverAuth + ("second" to secured)), servers = listOf(first, second))
+    val partial = operation.copy(serverAuth = mapOf("first" to public))
+    assertThrows(GenerationException::class.java) {
+      generate(partial.copy(auth = secured), servers = listOf(first, second))
+    }
+    assertThrows(GenerationException::class.java) {
+      generate(partial, auth = secured, servers = listOf(first, second))
+    }
+    generate(partial.copy(serverAuth = mapOf("first" to secured)), auth = secured, servers = listOf(first, second))
+    generate(partial, auth = secured, servers = listOf(first, second.copy(protocol = "mqtt")))
   }
 
   @Test

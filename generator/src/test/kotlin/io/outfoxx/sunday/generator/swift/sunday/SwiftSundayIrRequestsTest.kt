@@ -16,10 +16,13 @@
 
 package io.outfoxx.sunday.generator.swift.sunday
 
+import io.outfoxx.sunday.generator.ir.GeneratedApiIrExporter
 import io.outfoxx.sunday.generator.swift.SwiftSundayIrGenerator
+import io.outfoxx.sunday.generator.swift.SwiftSundayOptions
 import io.outfoxx.sunday.generator.swift.SwiftTest
 import io.outfoxx.sunday.generator.swift.SwiftTypeRegistry
 import io.outfoxx.sunday.generator.swift.tools.SwiftCompiler
+import io.outfoxx.sunday.generator.swift.tools.compileAndTestGeneratedFiles
 import io.outfoxx.sunday.generator.swift.tools.compileTypes
 import io.outfoxx.sunday.generator.swift.tools.findType
 import io.outfoxx.sunday.test.extensions.ResourceUri
@@ -30,11 +33,25 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
 
 @SwiftTest
 @DisplayName("[Swift/Sunday] [IR] Requests Test")
 @Tag("requests")
 class SwiftSundayIrRequestsTest : SwiftSundayIrTestSupport() {
+
+  @Test
+  fun `default client compiles request bindings and honors configured content types`(
+    compiler: SwiftCompiler,
+    @ResourceUri("swift/client-compatibility/requests.yaml") testUri: URI,
+  ) {
+    val api = GeneratedApiIrExporter().export(listOf(testUri))
+    generateSwiftSundayFiles(compiler, api, SwiftSundayOptions("https://example.com/", emptyList(), "API"))
+    Files.createDirectories(compiler.testsDir)
+    Files.copy(Path.of(testUri.resolve("Requests.swift")), compiler.testsDir.resolve("Requests.swift"))
+    assertTrue(compileAndTestGeneratedFiles(compiler))
+  }
 
   @Test
   fun `uses content type header parameter as request media selection in Swift Sunday`(compiler: SwiftCompiler) {

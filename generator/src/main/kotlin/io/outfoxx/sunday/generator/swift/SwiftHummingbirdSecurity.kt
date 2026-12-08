@@ -47,9 +47,8 @@ internal class SwiftHummingbirdSecurity(
       }
     val policies =
       servers
-        .filter { it.name in op.serverAuth }
         .map { server ->
-          val selected = op.serverAuth.getValue(requireNotNull(server.name))
+          val selected = op.serverAuth[server.name] ?: return@map renderPolicy(service, op)
           val auth =
             selected.copy(
               zanzibar = selected.zanzibar.ifEmpty { effective?.zanzibar.orEmpty() },

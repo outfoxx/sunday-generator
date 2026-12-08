@@ -6248,7 +6248,7 @@ class SwiftSundayIrGenerator(
         .filterNot { it == contentTypeParameter }
         .requestParametersCode("headers", throwing = !eventStream)
     val cookies = parameters.withLocation(GeneratedParameter.Location.COOKIE)
-    if (cookies.isEmpty()) {
+    if (cookies.isEmpty() || !options.useSundayCore) {
       builder.add(",\n%L", headers)
     } else {
       val packed =
@@ -6303,7 +6303,7 @@ class SwiftSundayIrGenerator(
         requestBody?.type?.isRawBinary == true &&
         requestBody.mediaTypes != listOf("application/octet-stream")
     if (rawBody) builder.add(",\nrawBody: true")
-    val multipart = requestBody?.let { apiIndex.swiftMultipartSchema(this, it) }
+    val multipart = requestBody?.takeIf { options.useSundayCore }?.let { apiIndex.swiftMultipartSchema(this, it) }
     if (multipart != null) {
       if (eventStream ||
         requestBody.isSwiftStreamingRequestBody
@@ -6468,26 +6468,21 @@ class SwiftSundayIrGenerator(
 
     forEachIndexed { idx, parameter ->
       builder.add("%S: ", parameter.wireName)
-      val packed =
-        parameter.location == GeneratedParameter.Location.QUERY &&
-          parameter.type.kind == GeneratedTypeRef.Kind.ARRAY &&
-          parameter.source.encoding?.style in setOf(null, "form") &&
-          parameter.source.encoding?.explode == false
       val delimiter =
-        parameter.source.encoding?.style?.takeIf {
+        if (options.useSundayCore &&
           parameter.location == GeneratedParameter.Location.QUERY &&
-            parameter.type.kind == GeneratedTypeRef.Kind.ARRAY &&
-            it in setOf("pipeDelimited", "spaceDelimited")
+          parameter.type.kind == GeneratedTypeRef.Kind.ARRAY
+        ) {
+          when (parameter.source.encoding?.style) {
+            null, "form" -> "commaDelimited".takeIf { parameter.source.encoding?.explode == false }
+            "spaceDelimited", "pipeDelimited" -> parameter.source.encoding.style
+            else -> null
+          }
+        } else {
+          null
         }
-      if (packed ||
-        delimiter != null
-      ) {
-        builder.add(
-          "%L %T.%L(",
-          if (throwing) "try" else "try!",
-          PARAMETER_VALUES,
-          delimiter ?: "commaDelimited",
-        )
+      if (delimiter != null) {
+        builder.add("%L %T.%L(", if (throwing) "try" else "try!", PARAMETER_VALUES, delimiter)
       }
       if (parameter.isConstant) {
         builder.add(
@@ -6499,7 +6494,7 @@ class SwiftSundayIrGenerator(
       } else {
         builder.add("%L %T.encode(%N)", if (throwing) "try" else "try!", PARAMETER_VALUES, parameter.name)
       }
-      if (packed || delimiter != null) builder.add(")")
+      if (delimiter != null) builder.add(")")
       if (idx < size - 1) {
         builder.add(",\n")
       }
@@ -6522,7 +6517,8 @@ class SwiftSundayIrGenerator(
   ): CodeBlock {
     val defaults =
       when {
-        mediaTypes.size > 1 -> mediaTypesArray(mediaTypes, throwing = throwing)
+        mediaTypes.size > 1 ->
+          CodeBlock.of("self.defaultContentTypes.filter(%L.contains)", mediaTypesArray(mediaTypes, throwing = throwing))
         else ->
           explicitContentTypes(defaultMediaTypes)?.let { mediaTypesArray(it, throwing = throwing) }
             ?: CodeBlock.of("self.defaultContentTypes")

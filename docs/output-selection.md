@@ -41,7 +41,9 @@ must use the same contract and model options.
 The models target depends on the `SundayCore` product of `sunday-swift` and the
 products its schemas import. The client target depends on the models target and
 `Sunday`. Use a runtime revision that provides `SundayCore` when enabling the
-flag. The default continues to emit `Sunday` references for earlier runtimes.
+flag. This also enables the runtime encoders for delimited query arrays, operation
+cookies, and multipart form bodies. Default generation retains the request bindings
+available in `sunday-swift` 2.0.0-beta.20.
 
 ### Swift Hummingbird
 
