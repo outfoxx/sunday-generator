@@ -48,7 +48,7 @@ jobs:
     name: Linux (${{ matrix.partition }})
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.partition == 'kotlin' && 60 || 30 }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -75,7 +75,7 @@ jobs:
         cache-dependency-path: generator/src/test/resources/typescript/compile/package-lock.json
     - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
     - name: Run partition
-      timeout-minutes: ${{ matrix.partition == 'kotlin' && 40 || 30 }}
+      timeout-minutes: ${{ matrix.partition == 'kotlin' && 25 || 30 }}
       env:
         PARTITION: ${{ matrix.partition }}
       run: |
