@@ -75,13 +75,16 @@ jobs:
         cache-dependency-path: generator/src/test/resources/typescript/compile/package-lock.json
     - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
     - name: Run partition
+      timeout-minutes: ${{ matrix.partition == 'kotlin' && 40 || 30 }}
       env:
         PARTITION: ${{ matrix.partition }}
       run: |
         TEST_TAGS=$(python3 -c 'import json,os; print(json.load(open("scripts/ci/partitions.json"))[os.environ["PARTITION"]])')
         TASK=:generator:test
         if [ "$PARTITION" = infrastructure ]; then TASK=check; fi
-        python3 scripts/ci/measure.py ./gradlew "$TASK" --profile \
+        watchdog=()
+        if [ "$PARTITION" = kotlin ]; then watchdog=(python3 scripts/ci/kotlin_watchdog.py); fi
+        "${watchdog[@]}" python3 scripts/ci/measure.py ./gradlew "$TASK" --profile \
           -I scripts/ci/precompiled.gradle --dependency-verification strict \
           -PuseLocalSundayKt=false -PcompilerTestForks=2 -PtestTags="$TEST_TAGS"
     - name: Package results

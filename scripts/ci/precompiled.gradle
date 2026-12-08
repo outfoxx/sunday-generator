@@ -8,6 +8,9 @@ gradle.projectsEvaluated {
     workingDir(root.projectDir)
     commandLine('python3', 'scripts/ci/harness.py', 'verify', '--commit', commit)
   }.result.get().assertNormalExitValue()
+  if (System.getenv('PARTITION') == 'kotlin') {
+    root.project(':generator').tasks.named('test').configure { testLogging.events('started') }
+  }
   def manifest = new groovy.json.JsonSlurper().parse(new File(root.projectDir, 'harness-manifest.json'))
   manifest.tasks.each { name ->
     root.project(':generator').tasks.named(name).configure { enabled = false }
