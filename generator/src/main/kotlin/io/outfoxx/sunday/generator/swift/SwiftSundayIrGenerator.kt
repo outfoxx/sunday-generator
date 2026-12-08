@@ -6518,7 +6518,11 @@ class SwiftSundayIrGenerator(
     val defaults =
       when {
         mediaTypes.size > 1 ->
-          CodeBlock.of("self.defaultContentTypes.filter(%L.contains)", mediaTypesArray(mediaTypes, throwing = throwing))
+          CodeBlock.of(
+            "self.defaultContentTypes.filter((%L as %T).contains(_:))",
+            mediaTypesArray(mediaTypes, throwing = throwing),
+            MEDIA_TYPE_ARRAY,
+          )
         else ->
           explicitContentTypes(defaultMediaTypes)?.let { mediaTypesArray(it, throwing = throwing) }
             ?: CodeBlock.of("self.defaultContentTypes")
