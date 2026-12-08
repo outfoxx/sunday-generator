@@ -14,7 +14,7 @@ These tests generate server routes and drive them over HTTP. The Kotlin and Pyth
 
 [wire.py](wire.py) runs the HTTP assertions and [upload.py](upload.py) controls request framing and disconnects. [feeds.sources](feeds.sources) lists the inputs for the shared typed feed tests. Each application supplies delegates with observable progress, cancellation and attempt counts. Native envelope and raw-frame tests also exercise their respective response types.
 
-For fault tolerance the probes check delegate admission and cancellation independently of the response status. Hummingbird supplies HTTP Problems for timeout (504), throttling (429) and open circuits (503). Quarkus maps the corresponding SmallRye exceptions to 500 by default. The shared rolling-window test fills two permits and checks recovery. SmallRye 6.11.2 failed to admit a request after expiry with a single rolling permit in local testing.
+For fault tolerance the probes check delegate admission and cancellation independently of the response status. Hummingbird supplies HTTP Problems for timeout (504), throttling (429) and open circuits (503). Quarkus maps the corresponding SmallRye exceptions to 500 by default. The shared rolling-window test fills two permits and checks recovery. Hummingbird also checks recovery with one rolling permit. SmallRye 6.11.2 failed to admit a request after expiry with a single rolling permit in local testing.
 
 Run each suite from the repository root:
 

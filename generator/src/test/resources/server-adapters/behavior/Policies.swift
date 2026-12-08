@@ -119,7 +119,7 @@ private actor SharedAuthority {
     struct Disconnected: Error {}
     if offline { throw Disconnected() }
     #expect(key.api == "craft" && key.path == "/behavior/limited/{key}")
-    #expect(policy == SundayRateLimit(value: 2, window: .seconds(1), type: .rolling))
+    #expect(policy == SundayRateLimit(value: key.method == "POST" ? 1 : 2, window: .seconds(1), type: .rolling))
     return seen.insert(key).inserted ? .allowed : .denied(retryAfter: .milliseconds(1201))
   }
 }

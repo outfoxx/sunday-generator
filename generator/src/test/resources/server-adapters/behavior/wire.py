@@ -112,6 +112,8 @@ def check_policies(get, native_errors):
     request("limited/second", 500 if native_errors else 429)
     assert request("calls/second", 200) == 0
     assert request("limited/fresh", 200, "POST") == 1
+    request("limited/fresh", 500 if native_errors else 429, "POST")
+    assert request("calls/fresh", 200) == 1
     assert request("limited/disabled", 200, "PUT") == 1
     for scenario, status in [("fail", 503), ("skip", 403), ("fail", 503), ("ok", 200), ("fail", 503), ("fail", 503)]:
         request("breaker/trip?scenario=" + scenario, status)
@@ -123,6 +125,9 @@ def check_policies(get, native_errors):
     for call in range(1, 4):
         assert request("breaker/probe?scenario=ok", 200) == call
     assert request("limited/second", 200) == 1
+    if not native_errors:
+        # SmallRye 6.11.2 cannot recover a single-permit rolling window.
+        assert request("limited/fresh", 200, "POST") == 2
 
 
 def check_downloads(address):

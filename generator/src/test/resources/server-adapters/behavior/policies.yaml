@@ -29,6 +29,7 @@ paths:
     x-sunday-policy: {server: {rateLimit: {value: 2, window: PT1S, type: ROLLING}}}
     post:
       operationId: independentQuota
+      x-sunday-policy: {server: {rateLimit: {value: 1}}}
       x-sunday-service: Work
       parameters: [{$ref: '#/components/parameters/key'}]
       responses: {'200': {$ref: '#/components/responses/count'}}
