@@ -26,6 +26,7 @@ import com.github.dockerjava.api.model.HostConfig
 import com.github.dockerjava.core.DefaultDockerClientConfig
 import com.github.dockerjava.core.DockerClientConfig
 import com.github.dockerjava.core.DockerClientImpl
+import com.github.dockerjava.core.command.BuildImageResultCallback
 import com.github.dockerjava.core.command.ExecStartResultCallback
 import com.github.dockerjava.httpclient5.ApacheDockerHttpClient
 import com.github.dockerjava.transport.DockerHttpClient
@@ -87,33 +88,25 @@ class DockerSwiftCompiler(
 
   private val dockerClient: DockerClient = DockerClientImpl.getInstance(dockerConfig, dockerHttpClient)
 
-  private val imageTag = if (profile == SwiftCompilerProfile.HUMMINGBIRD) "6.4.2" else IMAGE_TAG
   private val containerId: String
 
   init {
     println("### Starting Swift Compiler")
 
-    val imageExists =
-      try {
+    val image =
+      if (profile == SwiftCompilerProfile.HUMMINGBIRD) {
+        val dockerfile = checkNotNull(SwiftCompiler::class.java.getResource("/swift/compile/hummingbird/Dockerfile"))
         dockerClient
-          .inspectImageCmd("$IMAGE_REPO:$imageTag")
-          .exec()
-        true
-      } catch (_: NotFoundException) {
-        false
+          .buildImageCmd(Paths.get(dockerfile.toURI()).toFile())
+          .exec(BuildImageResultCallback())
+          .awaitImageId()
+      } else {
+        compilerImage()
       }
-
-    if (!imageExists) {
-      dockerClient
-        .pullImageCmd(IMAGE_REPO)
-        .withTag(imageTag)
-        .exec(PullImageResultCallback())
-        .awaitCompletion(10, TimeUnit.MINUTES)
-    }
 
     containerId =
       dockerClient
-        .createContainerCmd("$IMAGE_REPO:$imageTag")
+        .createContainerCmd(image)
         .withCmd("sleep", "3600")
         .withHostConfig(
           HostConfig
@@ -125,6 +118,20 @@ class DockerSwiftCompiler(
     dockerClient.startContainerCmd(containerId).exec()
 
     Runtime.getRuntime().addShutdownHook(Shutdown(this))
+  }
+
+  private fun compilerImage(): String {
+    val image = "$IMAGE_REPO:$IMAGE_TAG"
+    try {
+      dockerClient.inspectImageCmd(image).exec()
+    } catch (_: NotFoundException) {
+      dockerClient
+        .pullImageCmd(IMAGE_REPO)
+        .withTag(IMAGE_TAG)
+        .exec(PullImageResultCallback())
+        .awaitCompletion(10, TimeUnit.MINUTES)
+    }
+    return image
   }
 
   override fun compile(): Pair<Int, String> = execute("build")
