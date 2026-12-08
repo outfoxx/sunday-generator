@@ -48,7 +48,7 @@ jobs:
     name: Linux (${{ matrix.partition }})
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.partition == 'kotlin' && 60 || 30 }}
     strategy:
       fail-fast: false
       matrix:
