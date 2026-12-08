@@ -26,6 +26,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 
 @QuarkusTest
 class OptionalRequestBodyTest {
@@ -54,6 +55,26 @@ class OptionalRequestBodyTest {
       assertEquals(true, endpoint.bodyPresent.get())
     } finally {
       (client as AutoCloseable).close()
+    }
+  }
+
+  @Test
+  fun `unread chunked uploads enforce the size limit before returning the coroutine response`() {
+    val limit = 2 * 1024 * 1024
+    HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build().use { client ->
+      for ((size, expected) in listOf(limit to 204, limit + 1 to 413)) {
+        val request =
+          HttpRequest
+            .newBuilder(baseUri.resolve("/native/unreadUpload"))
+            .timeout(Duration.ofSeconds(10))
+            .header("Content-Type", "application/octet-stream")
+            .POST(HttpRequest.BodyPublishers.ofInputStream { ByteArray(size).inputStream() })
+            .build()
+        val before = endpoint.calls.get()
+        val response = client.send(request, HttpResponse.BodyHandlers.discarding())
+        assertEquals(before + 1, endpoint.calls.get())
+        assertEquals(expected, response.statusCode(), "chunked body of $size bytes")
+      }
     }
   }
 

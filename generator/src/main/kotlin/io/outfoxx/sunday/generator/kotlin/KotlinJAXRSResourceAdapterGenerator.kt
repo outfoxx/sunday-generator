@@ -20,6 +20,7 @@ import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.KModifier
+import com.squareup.kotlinpoet.MemberName
 import com.squareup.kotlinpoet.NameAllocator
 import com.squareup.kotlinpoet.ParameterSpec
 import com.squareup.kotlinpoet.ParameterizedTypeName
@@ -172,17 +173,25 @@ internal class KotlinJAXRSResourceAdapterGenerator(
     if (retry) endpoint.beginControlFlow("try")
     val arguments = function.parameters.map { CodeBlock.of("%N", if (it == upload) body else it.name) }.joinToCode(", ")
     val resultType = (function.returnType as? ParameterizedTypeName)?.rawType
-    if (KModifier.SUSPEND !in function.modifiers &&
-      resultType == ClassName("org.jboss.resteasy.reactive", "RestResponse")
-    ) {
-      // A synchronous delegate can return without subscribing. Enforce the configured limit on the unread body.
+    if (resultType == ClassName("org.jboss.resteasy.reactive", "RestResponse")) {
+      // A delegate can return without subscribing. Enforce the limit before sending its response.
       val result = names.newName("result")
       endpoint.addStatement("val %N = this.delegate.%N(%L)", result, function.name, arguments)
+      val awaitCompletion =
+        if (KModifier.SUSPEND in function.modifiers) {
+          CodeBlock.of(
+            "subscribeAsCompletionStage().%M()",
+            MemberName("kotlinx.coroutines.future", "await", isExtension = true),
+          )
+        } else {
+          CodeBlock.of("await().indefinitely()")
+        }
       endpoint.addStatement(
-        "if (%N != null && !%N.get()) %N.collect().last().await().indefinitely()",
+        "if (%N != null && !%N.get()) %N.collect().last().%L",
         maximum,
         subscribed,
         body,
+        awaitCompletion,
       )
       endpoint.addStatement("return %N", result)
     } else {

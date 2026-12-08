@@ -16,7 +16,9 @@
 
 package io.test.quarkus
 
+import io.smallrye.mutiny.Multi
 import io.test.quarkus.optional.server.API
+import io.vertx.mutiny.core.buffer.Buffer
 import jakarta.inject.Singleton
 import org.jboss.resteasy.reactive.RestResponse
 import java.util.concurrent.atomic.AtomicBoolean
@@ -42,6 +44,11 @@ class OptionalBodyEndpoint : API {
 
   override suspend fun requiredPost(body: io.test.quarkus.optional.server.OptionalInput): RestResponse<Unit> =
     accepted(body)
+
+  override suspend fun unreadUpload(body: Multi<Buffer>): RestResponse<Unit> {
+    calls.incrementAndGet()
+    return RestResponse.noContent()
+  }
 
   private fun accepted(body: io.test.quarkus.optional.server.OptionalInput?): RestResponse<Unit> {
     calls.incrementAndGet()
