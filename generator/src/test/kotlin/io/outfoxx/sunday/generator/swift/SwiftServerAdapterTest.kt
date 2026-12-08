@@ -32,6 +32,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
 /** Compiles the shared adapter contracts against the server runtime. */
 @SwiftTest
@@ -63,6 +64,11 @@ class SwiftServerAdapterTest {
     ).generateServiceTypes()
     registry.generateFiles(GeneratedOutputSelection(GeneratedTypeCategory.entries.toSet()), compiler.srcDir)
     if (fixture == ServerAdapterFixture.Composed) {
+      Files.copy(
+        Path.of(ResourceExtension.get("server-adapters/users-http.json")),
+        compiler.workDir.resolve("users-http.json"),
+        StandardCopyOption.REPLACE_EXISTING,
+      )
       Files.createDirectories(compiler.testsDir)
       Files.copy(
         Path.of(ResourceExtension.get("server-adapters/Check.swift")),

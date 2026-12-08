@@ -858,6 +858,10 @@ class PythonLitestarRenderer(
           add(PythonCodeBlock.of("http_method=%S", methodName))
         }
         successStatus()?.let { status -> add(PythonCodeBlock.of("status_code=%L", status)) }
+        val mediaType = successMediaType()
+        if (streaming == null && hasSuccessBody() && mediaType.substringBefore(';').trim().equals("text/plain", true)) {
+          add(PythonCodeBlock.of("media_type=%S", mediaType))
+        }
         when (access) {
           GeneratedEndpointAccess.AUTHENTICATED -> {
             if (strictSecurity) {

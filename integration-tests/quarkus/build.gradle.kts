@@ -500,6 +500,10 @@ tasks.compileKotlin {
   dependsOn(generateApi, generateSecuredApi, generateZanzibarApi)
 }
 
+tasks.processTestResources {
+  from(rootProject.file("generator/src/test/resources/server-adapters/users-http.json"))
+}
+
 tasks.test {
   exclude("**/ProactiveAuthenticationConfigurationTest*")
   systemProperty("junit.jupiter.execution.parallel.enabled", "false")

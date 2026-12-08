@@ -21,20 +21,28 @@ import jakarta.inject.Singleton
 import jakarta.ws.rs.core.SecurityContext
 import jakarta.ws.rs.core.UriInfo
 import org.jboss.resteasy.reactive.RestResponse
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Application-owned behavior used to exercise the generated Quarkus adapter. */
 @Singleton
 class Users : UsersAPI {
+  val calls = AtomicInteger()
+
   override fun getUser(
     userId: String,
     securityContext: SecurityContext,
-  ): RestResponse<String> = RestResponse.ok("$userId:${securityContext.userPrincipal.name}")
+  ): RestResponse<String> {
+    calls.incrementAndGet()
+    return RestResponse.ok("$userId:${securityContext.userPrincipal.name}")
+  }
 
-  override fun createUser(uriInfo: UriInfo): RestResponse<String> =
-    RestResponse.ResponseBuilder
+  override fun createUser(uriInfo: UriInfo): RestResponse<String> {
+    calls.incrementAndGet()
+    return RestResponse.ResponseBuilder
       .create(RestResponse.Status.CREATED, "created")
       .location(uriInfo.absolutePath)
       .build()
+  }
 
   override fun optionalUser(): RestResponse<String> = RestResponse.ok("optional")
 

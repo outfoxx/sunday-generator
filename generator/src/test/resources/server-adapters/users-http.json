@@ -1,0 +1,5 @@
+[
+  {"method": "GET", "path": "/users/private", "authenticated": false, "status": 401, "delegateCalls": 0},
+  {"method": "GET", "path": "/users/private", "authenticated": true, "status": 200, "delegateCalls": 1, "mediaType": "text/plain", "body": "private:Renée"},
+  {"method": "POST", "path": "/users", "authenticated": false, "status": 201, "delegateCalls": 1, "mediaType": "text/plain", "body": "created"}
+]

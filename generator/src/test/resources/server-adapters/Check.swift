@@ -1,3 +1,4 @@
+import Foundation
 import Hummingbird
 import HummingbirdTesting
 import SundayGenTest
@@ -39,5 +40,62 @@ private actor Delegate: AccountsAPIDelegate, EventsAPIDelegate {
     #expect(events.status == .ok)
     #expect(String(buffer: events.body).contains("ready"))
     #expect(await delegate.streamCalls == 1)
+  }
+}
+
+private struct HTTPCase: Decodable {
+  let method: String
+  let path: String
+  let authenticated: Bool
+  let status: Int
+  let delegateCalls: Int
+  let mediaType: String?
+  let body: String?
+}
+
+private actor Users: UsersAPIDelegate {
+  private(set) var calls = 0
+
+  func getUser(userId: String) throws -> String {
+    calls += 1
+    let identity = try #require(SundaySecurity.Identity.current)
+    return userId + ":" + identity.subject
+  }
+
+  func createUser() -> String {
+    calls += 1
+    return "created"
+  }
+
+  func optionalUser() -> String { "optional" }
+  func mixedUser() -> String { "mixed" }
+}
+
+@Test func sharedUsersHTTPBehavior() async throws {
+  let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("users-http.json")
+  let cases = try JSONDecoder().decode([HTTPCase].self, from: Data(contentsOf: file))
+  let users = Users()
+  let router = Router()
+  try UsersAPI.register(on: router, delegate: users, security: .init(validators: ["bearerAuth": { token in
+    token == "reader" ? .init(subject: "Renée") : nil
+  }]))
+  try await Application(router: router).test(.router) { client in
+    for example in cases {
+      let before = await users.calls
+      var headers: HTTPFields = [.accept: "text/plain"]
+      if example.authenticated { headers[.authorization] = "Bearer reader" }
+      let response = try await client.execute(
+        uri: example.path, method: try #require(.init(rawValue: example.method)), headers: headers
+      )
+      #expect(response.status.code == example.status)
+      #expect(await users.calls - before == example.delegateCalls)
+      if let media = example.mediaType {
+        #expect(response.headers[.contentType]?.split(separator: ";").first?.lowercased() == media)
+      }
+      if let body = example.body {
+        #expect(Array(response.body.readableBytesView) == Array(body.utf8))
+      }
+    }
   }
 }

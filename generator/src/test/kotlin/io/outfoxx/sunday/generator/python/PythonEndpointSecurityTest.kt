@@ -37,6 +37,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 @RequiresPythonRuntime(PythonRuntimeProfile.LITESTAR)
 @Tag("requests")
@@ -129,12 +131,18 @@ class PythonEndpointSecurityTest : PythonTest() {
   @Test
   fun `public and protected routes enforce security before invoking application delegates`(compiler: PythonCompiler) {
     val modules = modules(listOf("openapi/ir/server-adapters.yaml"))
+    requireNotNull(javaClass.getResourceAsStream("/server-adapters/users-http.json")).use {
+      Files.copy(it, compiler.workDir.resolve("users-http.json"), StandardCopyOption.REPLACE_EXISTING)
+    }
     assertTrue(
       compileModules(
         compiler,
         modules,
         smokeCode =
           """
+          import json
+          from pathlib import Path
+
           from litestar import Litestar
           from litestar.exceptions import NotAuthorizedException
           from litestar.middleware import DefineMiddleware
@@ -145,11 +153,12 @@ class PythonEndpointSecurityTest : PythonTest() {
           from security_api.health_server import create_health_router
 
           calls = []
+          subject = "Renée"
 
           class Users:
               async def get_user(self, user_id: str) -> str:
                   calls.append(user_id)
-                  return user_id
+                  return f"{user_id}:{subject}"
 
               async def create_user(self) -> str:
                   calls.append("created")
@@ -168,7 +177,7 @@ class PythonEndpointSecurityTest : PythonTest() {
           class Authentication(AbstractAuthenticationMiddleware):
               async def authenticate_request(self, connection):
                   if connection.headers.get("Authorization") == "Bearer test-token":
-                      return AuthenticationResult(user="alice", auth="test-token")
+                      return AuthenticationResult(user=subject, auth="test-token")
                   raise NotAuthorizedException()
 
           def app(middleware):
@@ -179,18 +188,21 @@ class PythonEndpointSecurityTest : PythonTest() {
               )
 
           with TestClient(app([DefineMiddleware(Authentication)])) as client:
-              response = client.post("/users")
-              assert response.status_code == 201, response.text
-              assert response.text == "created", response.text
+              for case in json.loads(Path("users-http.json").read_text(encoding="utf-8")):
+                  before = len(calls)
+                  headers = {"Accept": "text/plain"}
+                  if case["authenticated"]:
+                      headers["Authorization"] = "Bearer test-token"
+                  response = client.request(case["method"], case["path"], headers=headers)
+                  assert response.status_code == case["status"], (case, response.text)
+                  assert len(calls) - before == case["delegateCalls"], (case, calls)
+                  if "body" in case:
+                      media = response.headers["content-type"].partition(";")[0].strip().lower()
+                      assert media == case["mediaType"], (case, response.headers)
+                      assert response.content == case["body"].encode("utf-8"), (case, response.content)
               assert client.get("/users/optional").status_code == 200
               assert client.get("/users/mixed").status_code == 200
               assert client.get("/health").status_code == 204
-              assert client.get("/users/private").status_code == 401
-              assert calls == ["created"], calls
-              response = client.get("/users/private", headers={"Authorization": "Bearer test-token"})
-              assert response.status_code == 200, response.text
-              assert response.text == "private", response.text
-              assert calls == ["created", "private"], calls
 
           with TestClient(app([])) as client:
               assert client.get("/users/private").status_code == 401
