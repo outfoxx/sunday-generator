@@ -32,6 +32,8 @@ import com.squareup.kotlinpoet.joinToCode
 import io.outfoxx.sunday.generator.ir.emit.GeneratedEndpointAccess
 import io.outfoxx.sunday.generator.ir.emit.GeneratedEndpointPolicy
 import io.outfoxx.sunday.generator.kotlin.utils.JaxRsTypes
+import io.outfoxx.sunday.generator.kotlin.utils.MULTI
+import io.outfoxx.sunday.generator.kotlin.utils.VERTX_MUTINY_BUFFER
 import io.outfoxx.sunday.generator.kotlin.utils.addAnnotation
 
 /** Splits generated endpoint contracts into application delegates and concrete transport resources. */
@@ -97,12 +99,104 @@ internal class KotlinJAXRSResourceAdapterGenerator(
           } else {
             endpoint.applyAuthentication(authentication.getValue(function.name))
           }
-          val arguments = function.parameters.map { CodeBlock.of("%N", it.name) }.joinToCode(", ")
-          val statement = if (function.returnType == UNIT) "this.delegate.%N(%L)" else "return this.delegate.%N(%L)"
-          endpoint.addStatement(statement, function.name, arguments)
+          bindDelegate(endpoint, function)
           addFunction(endpoint.build())
         }
       }
+
+  private fun bindDelegate(
+    endpoint: FunSpec.Builder,
+    function: FunSpec,
+  ) {
+    val upload = function.parameters.singleOrNull { quarkus && it.type == MULTI.parameterizedBy(VERTX_MUTINY_BUFFER) }
+    if (upload != null) {
+      bindStreamingUpload(endpoint, function, upload)
+    } else {
+      val arguments = function.parameters.map { CodeBlock.of("%N", it.name) }.joinToCode(", ")
+      endpoint.addStatement(delegateCall(function), function.name, arguments)
+    }
+  }
+
+  private fun delegateCall(function: FunSpec): String =
+    if (function.returnType == UNIT) "this.delegate.%N(%L)" else "return this.delegate.%N(%L)"
+
+  private fun bindStreamingUpload(
+    endpoint: FunSpec.Builder,
+    function: FunSpec,
+    upload: ParameterSpec,
+  ) {
+    val names = NameAllocator()
+    function.parameters.forEach { names.newName(it.name) }
+    val subscribed = names.newName("subscribed")
+    val maximum = names.newName("maxBytes")
+    val received = names.newName("bytesRead")
+    val body = names.newName("upload")
+    val retry = function.annotations.any { it.typeName.toString() == "org.eclipse.microprofile.faulttolerance.Retry" }
+    val failureKey = "sunday.upload.failure." + function.name
+    // With a JAX-RS entity parameter the request is collected before the resource sees its first byte.
+    endpoint.parameters[function.parameters.indexOf(upload)] =
+      ParameterSpec
+        .builder(upload.name, ClassName("io.vertx.ext.web", "RoutingContext"))
+        .addAnnotation(jaxRsTypes.context)
+        .build()
+    if (retry) {
+      val previous = names.newName("previousFailure")
+      endpoint.addStatement("val %N: Throwable? = %N.get(%S)", previous, upload.name, failureKey)
+      endpoint.addStatement("if (%N != null) throw %N", previous, previous)
+    }
+    endpoint.addStatement(
+      "val %N: Long? = %N.get(%T.MAX_REQUEST_SIZE_KEY)",
+      maximum,
+      upload.name,
+      ClassName("io.quarkus.vertx.http.runtime", "VertxHttpRecorder"),
+    )
+    endpoint.addStatement("var %N = 0L", received)
+    endpoint.addStatement("val %N = %T()", subscribed, ClassName("java.util.concurrent.atomic", "AtomicBoolean"))
+    endpoint.addCode(
+      "val %N = %T.newInstance(%N.request()).toMulti()\n" +
+        "  .onSubscription().invoke { _ -> %N.set(true) }\n" +
+        "  .onItem().invoke { chunk ->\n" +
+        "    %N += chunk.length()\n" +
+        "    if (%N != null && %N > %N) throw %T(413)\n" +
+        "  }\n",
+      body,
+      ClassName("io.vertx.mutiny.core.http", "HttpServerRequest"),
+      upload.name,
+      subscribed,
+      received,
+      maximum,
+      received,
+      maximum,
+      ClassName("jakarta.ws.rs", "WebApplicationException"),
+    )
+    if (retry) endpoint.beginControlFlow("try")
+    val arguments = function.parameters.map { CodeBlock.of("%N", if (it == upload) body else it.name) }.joinToCode(", ")
+    val resultType = (function.returnType as? ParameterizedTypeName)?.rawType
+    if (KModifier.SUSPEND !in function.modifiers &&
+      resultType == ClassName("org.jboss.resteasy.reactive", "RestResponse")
+    ) {
+      // A synchronous delegate can return without subscribing. Enforce the configured limit on the unread body.
+      val result = names.newName("result")
+      endpoint.addStatement("val %N = this.delegate.%N(%L)", result, function.name, arguments)
+      endpoint.addStatement(
+        "if (%N != null && !%N.get()) %N.collect().last().await().indefinitely()",
+        maximum,
+        subscribed,
+        body,
+      )
+      endpoint.addStatement("return %N", result)
+    } else {
+      endpoint.addStatement(delegateCall(function), function.name, arguments)
+    }
+    if (retry) {
+      // SmallRye can re-enter the method. Once subscribed, the request body cannot be replayed.
+      val failure = names.newName("failure")
+      endpoint.nextControlFlow("catch (%N: Throwable)", failure)
+      endpoint.addStatement("if (%N.get()) %N.put(%S, %N)", subscribed, upload.name, failureKey, failure)
+      endpoint.addStatement("throw %N", failure)
+      endpoint.endControlFlow()
+    }
+  }
 
   private fun delegatedEndpoint(function: FunSpec): FunSpec.Builder =
     function.toBuilder().apply {

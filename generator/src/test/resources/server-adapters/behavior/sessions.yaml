@@ -1,0 +1,25 @@
+openapi: 3.1.0
+info: {title: Server behavior, version: '1'}
+x-sunday-apiId: craft
+paths:
+  /behavior/session/{key}:
+    parameters:
+      - {in: path, name: key, required: true, schema: {type: string}}
+    get:
+      operationId: subscribe
+      x-sunday-service: Sessions
+      responses:
+        '200': {description: An initial record followed by an idle producer, content: {text/event-stream: {schema: {type: string}}}}
+    delete:
+      operationId: stop
+      x-sunday-service: Sessions
+      responses:
+        '204': {description: Stop producing events}
+  /behavior/session/{key}/active:
+    parameters:
+      - {in: path, name: key, required: true, schema: {type: string}}
+    get:
+      operationId: active
+      x-sunday-service: Sessions
+      responses:
+        '200': {description: Whether the producer still holds its resources, content: {application/json: {schema: {type: boolean}}}}

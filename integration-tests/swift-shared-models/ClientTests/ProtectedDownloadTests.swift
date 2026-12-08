@@ -6,22 +6,6 @@ import OrdersModels
 import OrdersServer
 import Testing
 
-@Test func protectedDownloadChecksCredentialsBeforeOpeningFile() async throws {
-  let orders = SecuredOrders()
-  let router = Router()
-  try SecuredRoutes.register(on: router, catalog: orders, protected: orders, security: SecuredOrders.security)
-  try await Application(router: router).test(.ahc(.http)) { client in
-    for (headers, status): (HTTPFields, HTTPResponse.Status) in [
-      ([:], .unauthorized), ([.authorization: "Bearer writer"], .forbidden),
-    ] {
-      let response = try await client.execute(uri: "/protected-downloads/probe?scenario=ok", method: .get, headers: headers)
-      #expect(response.status == status)
-      let state = await orders.protectedDownloadActivity(downloadId: "probe")
-      #expect(state.attempts == 0 && state.opened == 0 && state.active == 0)
-    }
-  }
-}
-
 #if os(macOS)
   import OrdersClient
   import Sunday

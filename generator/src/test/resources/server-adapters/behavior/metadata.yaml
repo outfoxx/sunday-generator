@@ -1,0 +1,12 @@
+openapi: 3.1.0
+info: {title: Server behavior, version: '1'}
+x-sunday-apiId: craft
+paths:
+  /behavior/resume:
+    get:
+      operationId: resume
+      x-sunday-service: Cursor
+      x-sunday-jaxrs: {sse-server-response-mode: outbound-event}
+      parameters: [{in: header, name: Last-Event-ID, schema: {type: string}}]
+      responses:
+        '200': {description: Resumable changes, content: {text/event-stream: {schema: {type: string}}}}

@@ -1,0 +1,52 @@
+openapi: 3.1.0
+info: {title: Server behavior, version: '1'}
+x-sunday-apiId: craft
+x-sunday-problemBaseUri: https://example.org/problems/
+x-sunday-problemTypes:
+  order-busy: {status: 503, title: Order busy, detail: Order temporarily unavailable}
+paths:
+  /stream-uploads/{uploadId}:
+    parameters:
+      - {in: path, name: uploadId, required: true, schema: {type: string}}
+    post:
+      x-sunday-service: Transfer
+      operationId: streamUpload
+      parameters:
+        - {in: query, name: scenario, required: true, schema: {type: string}}
+      x-sunday-policy:
+        server:
+          retry: {maxRetries: 2, jitter: PT0S}
+      x-sunday-problems: [order-busy]
+      requestBody:
+        required: true
+        x-sunday-streaming: true
+        content:
+          application/octet-stream: {schema: {type: string, format: binary}}
+      responses:
+        '200':
+          description: Byte count and FNV-1a checksum of the upload
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/UploadReceipt'}}
+    get:
+      x-sunday-service: Transfer
+      operationId: uploadProgress
+      responses:
+        '200':
+          description: Upload attempts, bytes consumed, and active handlers
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/UploadProgress'}}
+components:
+  schemas:
+    UploadProgress:
+      type: object
+      required: [attempts, bytesRead, active]
+      properties:
+        attempts: {type: integer}
+        bytesRead: {type: integer}
+        active: {type: integer}
+    UploadReceipt:
+      type: object
+      required: [size, checksum]
+      properties:
+        size: {type: integer}
+        checksum: {type: string}

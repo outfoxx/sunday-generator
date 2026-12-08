@@ -39,6 +39,7 @@ import io.outfoxx.sunday.generator.ir.GeneratedService
 import io.outfoxx.sunday.generator.ir.GeneratedSourceSpec
 import io.outfoxx.sunday.generator.ir.GeneratedStreaming
 import io.outfoxx.sunday.generator.ir.GeneratedTypeRef
+import io.outfoxx.sunday.generator.ir.allowsHttpSubscriptions
 import io.outfoxx.sunday.generator.ir.allowsUnknown
 import io.outfoxx.sunday.generator.ir.emit.GeneratedApiIndex
 import io.outfoxx.sunday.generator.ir.emit.GeneratedDiscriminatorFallback
@@ -460,7 +461,7 @@ class SwiftSundayIrGenerator(
     method !in asyncApiOperationMethods ||
       (
         isHttpPathAsyncApiOperation() &&
-          (service.servers.none { it.protocol != null } || service.servers.any { it.isHttpServer() })
+          service.allowsHttpSubscriptions()
       )
 
   private fun GeneratedService.withSwiftSundayBaseUri(): GeneratedService =
@@ -1343,7 +1344,13 @@ class SwiftSundayIrGenerator(
 
   private val clientSettingsType = DeclaredTypeName.typeName("Sunday.ClientSettings")
   private val clientConfigurations by lazy {
-    if (options.generateClientConfig) api.clientConfigurations(api.swiftSundayServices()) else emptyList()
+    if (mode == GenerationMode.Client &&
+      options.generateClientConfig
+    ) {
+      api.clientConfigurations(api.swiftSundayServices())
+    } else {
+      emptyList()
+    }
   }
 
   private fun generateClientConfigurations() {

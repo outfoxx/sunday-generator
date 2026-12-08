@@ -6,20 +6,6 @@ import OrdersModels
 import OrdersServer
 import Testing
 
-@Test func rawOrderEventsOnTheWire() async throws {
-  let router = Router()
-  OrdersServer.RawAPI.register(on: router, delegate: RawOrders())
-  try await Application(router: router).test(.live) { client in
-    let response = try await client.execute(uri: "/orders/changes", method: .get)
-    #expect(response.status == .ok)
-    #expect(response.headers[.contentType] == "text/event-stream")
-    let expected = ": raw heartbeat\r\nretry: 60000\r\nretry-max: 750\r\nkeepalive: 30000\r\nx-trace: raw\r\n\r\n"
-      + "id: raw/1\r\nevent: order.placed\r\ndata: {\"kind\":\"order.placed\",\"orderId\":19,\r\ndata: \"quantity\":4}\r\n\r\n"
-      + "event: order.cancelled\nid: raw/2\ndata: {\"kind\":\"order.cancelled\",\"orderId\":19,\"reason\":\"🚦 fermé\"}\n\n"
-    #expect(Data(response.body.readableBytesView) == Data(expected.utf8))
-  }
-}
-
 #if os(macOS)
   import OrdersClient
   import Sunday

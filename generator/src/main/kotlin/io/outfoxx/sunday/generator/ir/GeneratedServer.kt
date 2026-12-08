@@ -33,3 +33,13 @@ data class GeneratedServer(
   /** Default client security profile for this server; independent of policy profiles. */
   val securityProfile: String? = null,
 )
+
+/** Whether an HTTP generator can expose subscriptions from this service's selected servers. */
+internal fun GeneratedService.allowsHttpSubscriptions(): Boolean =
+  servers.none { it.protocol != null } ||
+    servers.any {
+      it.protocol.equals("http", ignoreCase = true) ||
+        it.protocol.equals("https", ignoreCase = true) ||
+        it.url.startsWith("http://", ignoreCase = true) ||
+        it.url.startsWith("https://", ignoreCase = true)
+    }

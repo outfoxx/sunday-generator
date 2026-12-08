@@ -6,30 +6,6 @@ import OrdersModels
 import OrdersServer
 import Testing
 
-@Test func streamingUploadBindings() async throws {
-  let router = Router()
-  let orders = Orders()
-  OrdersServer.API.register(on: router, delegate: orders)
-  try await Application(router: router).test(.ahc(.http)) { client in
-    for (scenario, expectedAttempts, expectedStatus): (String, Int, HTTPResponse.Status) in [
-      ("retry-before-read", 2, .ok), ("fail-after-read", 1, .serviceUnavailable),
-    ] {
-      let response = try await client.execute(uri: "/stream-uploads/\(scenario)?scenario=\(scenario)", method: .post,
-        headers: [.contentType: "application/octet-stream"], body: .init(bytes: [0, 0xff, 0x80]))
-      #expect(response.status == expectedStatus)
-      let state = await orders.uploadProgress(uploadId: scenario)
-      #expect(state.attempts == expectedAttempts && state.bytesRead == 3 && state.active == 0)
-      if expectedStatus == .serviceUnavailable {
-        let problem = try JSONDecoder().decode(OrderBusyProblem.self, from: Data(response.body.readableBytesView))
-        #expect(problem.detail == "failed after reading")
-      }
-    }
-    let wrong = try await client.execute(uri: "/stream-uploads/media?scenario=ok", method: .post, headers: [.contentType: "text/plain"])
-    #expect(wrong.status == .unsupportedMediaType)
-    #expect(await orders.uploadProgress(uploadId: "media").attempts == 0)
-  }
-}
-
 #if os(macOS)
   import OrdersClient
   import Sunday

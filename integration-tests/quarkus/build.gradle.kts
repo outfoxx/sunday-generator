@@ -71,6 +71,40 @@ val generateApi by tasks.registering(JavaExec::class) {
   )
 }
 
+val serverResources = rootProject.layout.projectDirectory.dir("generator/src/test/resources")
+val feedContracts = providers.fileContents(serverResources.file("server-adapters/behavior/feeds.sources")).asText
+val behaviorContracts =
+  (
+    feedContracts.get().lines().filter(String::isNotBlank) +
+      listOf(
+        "server-adapters/behavior/policies.yaml",
+        "server-adapters/behavior/metadata.yaml",
+        "server-adapters/behavior/transfer.yaml",
+      )
+  ).map(serverResources::file)
+
+val generateBehaviorApi by tasks.registering(JavaExec::class) {
+  val output = layout.buildDirectory.dir("generated/behavior")
+  val placement = layout.projectDirectory.file("src/main/placement/behavior.yaml")
+  inputs.files(behaviorContracts, placement)
+  outputs.dir(output)
+  classpath = generator
+  mainClass.set("io.outfoxx.sunday.generator.MainKt")
+  args(
+    "kotlin/jaxrs",
+    "-mode",
+    "server",
+    "-resource-adapters",
+    "-quarkus",
+    "-profile",
+    "resilience",
+    "--placement-config",
+    placement.asFile,
+  )
+  args("-out", output.get().asFile)
+  args(behaviorContracts.map { it.asFile.absolutePath })
+}
+
 val securedSources = layout.buildDirectory.dir("generated/security")
 val securedContract =
   rootProject.layout.projectDirectory.file(
@@ -477,6 +511,7 @@ kotlin.sourceSets.main {
   kotlin.srcDir(generateFreeformModelApi)
   kotlin.srcDir(generateValidationApi)
   kotlin.srcDir(generateUploadApi)
+  kotlin.srcDir(generateBehaviorApi)
   kotlin.srcDir(generateApi)
   kotlin.srcDir(generateSecuredApi)
   kotlin.srcDir(generateAsyncApi)
@@ -501,7 +536,11 @@ tasks.compileKotlin {
 }
 
 tasks.processTestResources {
-  from(rootProject.file("generator/src/test/resources/server-adapters/users-http.json"))
+  from(serverResources.file("server-adapters/users-http.json"))
+  from(serverResources.dir("server-adapters/behavior")) {
+    include("wire.py", "upload.py")
+    into("server-adapters/behavior")
+  }
 }
 
 tasks.test {

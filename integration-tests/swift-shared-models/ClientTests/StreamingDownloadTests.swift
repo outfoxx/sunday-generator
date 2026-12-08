@@ -5,17 +5,6 @@ import OrdersFixture
 import OrdersServer
 import Testing
 
-@Test func unacceptableDownloadDoesNotStartProducer() async throws {
-  let router = Router()
-  let orders = Orders()
-  OrdersServer.API.register(on: router, delegate: orders)
-  try await Application(router: router).test(.ahc(.http)) { client in
-    let response = try await client.execute(uri: "/downloads/file", method: .get, headers: [.accept: "application/json"])
-    #expect(response.status == .notAcceptable)
-    #expect(await orders.downloadState(downloadId: "file") == "unopened")
-  }
-}
-
 #if os(macOS)
   import OrdersClient
   import Sunday

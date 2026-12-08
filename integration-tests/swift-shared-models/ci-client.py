@@ -67,7 +67,6 @@ def main():
         env = {**os.environ, "SUNDAY_ORDERS_TEST_URL": regular, "SUNDAY_RAW_ORDERS_TEST_URL": raw}
         subprocess.run(["swift", "test", "--force-resolved-versions", "--filter", "generatedClient"],
                        env=env, cwd=CONSUMER, check=True)
-        subprocess.run(["python3", FIXTURE / "test-stream-upload.py", regular], check=True)
 
 
 if __name__ == "__main__":

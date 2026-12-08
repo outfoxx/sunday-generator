@@ -6,65 +6,6 @@ import OrdersModels
 import OrdersServer
 import Testing
 
-@Test func finiteOrderEventStream() async throws {
-  let router = Router()
-  OrdersServer.API.register(on: router, delegate: Orders())
-  try await Application(router: router).test(.live) { client in
-    let response = try await client.execute(uri: "/orders/events?limit=3", method: .get)
-    #expect(response.status == .ok)
-    #expect(response.headers[.contentType] == "text/event-stream")
-    let body = String(decoding: response.body.readableBytesView, as: UTF8.self)
-    let records = body.components(separatedBy: "\n\n")
-    #expect(records.last == "")
-    let orders = try records.dropLast().map { record in
-      let lines = record.components(separatedBy: "\n")
-      try #require(lines.allSatisfy { $0.hasPrefix("data: ") })
-      let json = lines.map { $0.dropFirst(6) }.joined(separator: "\n")
-      return try JSONDecoder().decode(Order.self, from: Data(json.utf8))
-    }
-    #expect(orders.map(\.quantity) == [2, 4, 6])
-    #expect(orders.map(\.note) == ["order 1\n発送", "order 2\n発送", "order 3\n発送"])
-  }
-}
-
-@Test func namedOrderEventsOnTheWire() async throws {
-  let router = Router()
-  OrdersServer.API.register(on: router, delegate: Orders())
-  try await Application(router: router).test(.live) { client in
-    let response = try await client.execute(uri: "/orders/changes", method: .get)
-    #expect(response.status == .ok)
-    #expect(response.headers[.contentType] == "text/event-stream")
-    let records = String(decoding: response.body.readableBytesView, as: UTF8.self).components(separatedBy: "\n\n")
-    try #require(records.count == 5 && records[4].isEmpty)
-    #expect(records[0].hasPrefix("id: placed-19\nevent: order.placed\ndata: "))
-    #expect(records[1] == ": still here")
-    #expect(records[2] == "retry: 750")
-    #expect(records[3].hasPrefix("event: order.cancelled\ndata: "))
-  }
-}
-
-@Test func resumeMetadataOnTheWire() async throws {
-  let router = Router()
-  OrdersServer.API.register(on: router, delegate: Orders())
-  // Each resume attempt opens a fresh HTTP/1 connection to the live listener.
-  try await Application(router: router).test(.ahc(.http)) { client in
-    let header = try #require(HTTPFields.Element.Name("Last-Event-ID"))
-    let first = try await client.execute(uri: "/orders/resumable", method: .get, headers: [.connection: "close", header: "start"])
-    #expect(first.status == .ok)
-    #expect(first.headers[.contentType] == "text/event-stream")
-    let records = String(decoding: first.body.readableBytesView, as: UTF8.self).components(separatedBy: "\n\n")
-    try #require(records.count == 4 && records[3].isEmpty)
-    #expect(records[0] == ": ready\n: id: ignored\n: retry: 0")
-    #expect(records[1].hasPrefix("id: orders/19:1\nretry: 1200\ndata: "))
-    #expect(records[2] == ": waiting")
-
-    let resumed = try await client.execute(uri: "/orders/resumable", method: .get, headers: [.connection: "close", header: "orders/19:1"])
-    let body = String(decoding: resumed.body.readableBytesView, as: UTF8.self)
-    #expect(body.hasPrefix("id: \nretry: 0\ndata: "))
-    #expect(body.hasSuffix("\n\n"))
-  }
-}
-
 #if os(macOS)
   import OrdersClient
   import Sunday

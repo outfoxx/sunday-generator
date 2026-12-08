@@ -3,6 +3,8 @@
 Hummingbird runs in the regular Swift generator test partition. Hummingbird,
 Quarkus, and Litestar compile the shared server contracts and execute the HTTP
 cases in [users-http.json](../../generator/src/test/resources/server-adapters/users-http.json).
+The [shared server behavior suite](../../generator/src/test/resources/server-adapters/behavior/)
+exercises SSE, binary streaming, and fault tolerance in the regular test partitions.
 
 Use Orders to exercise the generated Swift client, the SwiftPM traits, and the
 Linux and macOS listeners together. The fixture pins the runtime in
@@ -19,8 +21,7 @@ integration-tests/swift-shared-models/ci-test.sh
 ```
 
 On macOS, run `python3 integration-tests/swift-shared-models/ci-client.py` to
-start fresh regular and raw listeners, run the generated-client tests and check
-streaming uploads on the wire. To exercise a Linux server from that same macOS
+start fresh regular and raw listeners and run the generated-client tests. To exercise a Linux server from that same macOS
 client, run the preceding build steps on Linux with the same generator and runtime
 revisions. From the Linux generator checkout, package its listener and resources:
 
@@ -243,7 +244,7 @@ platform's listener. Run the wire checks against the same URL.
 
 ```sh
 SUNDAY_ORDERS_TEST_URL=http://127.0.0.1:8817 swift test --filter generatedClientStreamsUploadIncrementally
-python3 /path/to/integration-tests/swift-shared-models/test-stream-upload.py http://127.0.0.1:8817
+python3 /path/to/generator/src/test/resources/server-adapters/behavior/upload.py http://127.0.0.1:8817
 ```
 
 ### Raw streaming download

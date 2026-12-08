@@ -5,36 +5,6 @@ import OrdersFixture
 import OrdersModels
 import Testing
 
-@Test func asyncAPIStreamsOnTheWire() async throws {
-  let router = Router()
-  AsyncAPIFeeds.register(on: router)
-  try await Application(router: router).test(.ahc(.http)) { client in
-    let cursor = try #require(HTTPFields.Element.Name("Last-Event-ID"))
-    func records<Event: Decodable>(at uri: String, as type: Event.Type) async throws -> [Event] {
-      let response = try await client.execute(uri: uri, method: .get, headers: [
-        .accept: "text/event-stream", .connection: "close", cursor: "cursor-9",
-      ])
-      try #require(response.status == .ok)
-      #expect(response.headers[.contentType] == "text/event-stream")
-      let frames = String(decoding: response.body.readableBytesView, as: UTF8.self).components(separatedBy: "\n\n")
-      try #require(frames.last == "")
-      return try frames.dropLast().map { frame in
-        try #require(frame.hasPrefix("data: "))
-        return try JSONDecoder().decode(type, from: Data(frame.dropFirst(6).utf8))
-      }
-    }
-    #expect(try await records(at: "/stock/counts", as: ItemCount.self).map(\.count) == [7, 12])
-    #expect(try await records(at: "/stock/revisions", as: StockRevision.self).map(\.revision) == ["before", "after"])
-    #expect(try await records(at: "/events?subscriberId=wire", as: ProjectEvent.self).map(\.projectId) == ["wire", "cursor-9"])
-    let missingQuery = try await client.execute(uri: "/events", method: .get)
-    #expect(missingQuery.status == .badRequest)
-    for path in ["/broker/events", "/internal/audit"] {
-      let broker = try await client.execute(uri: path, method: .get)
-      #expect(broker.status == .notFound)
-    }
-  }
-}
-
 #if os(macOS)
   import OrdersClient
   import Sunday

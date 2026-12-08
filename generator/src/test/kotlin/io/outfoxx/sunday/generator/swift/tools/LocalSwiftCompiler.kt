@@ -26,7 +26,7 @@ import java.nio.file.StandardOpenOption
 class LocalSwiftCompiler(
   private val command: String,
   workDir: Path,
-  profile: SwiftCompilerProfile,
+  private val profile: SwiftCompilerProfile,
 ) : SwiftCompiler(workDir) {
 
   private val swiftBuildRoot: Path
@@ -141,8 +141,14 @@ class LocalSwiftCompiler(
     val buildCommand =
       buildList {
         if (prepared) {
-          // SwiftPM has no strict offline flag; deny networking to the compiler and its children.
-          addAll(listOf("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"))
+          val loopback =
+            if (action == "test" && profile == SwiftCompilerProfile.HUMMINGBIRD) {
+              """(allow network-bind network-inbound (local ip "localhost:*"))""" +
+                """(allow network-outbound (remote ip "localhost:*"))"""
+            } else {
+              ""
+            }
+          addAll(listOf("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)$loopback"))
         }
         add(command)
         add(action)

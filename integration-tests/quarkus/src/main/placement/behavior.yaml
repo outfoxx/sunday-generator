@@ -1,0 +1,2 @@
+defaults:
+  kotlin: {package: io.test.quarkus.behavior}
