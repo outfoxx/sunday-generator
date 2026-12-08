@@ -57,7 +57,7 @@ resources="$fixture/../../generator/src/test/resources"
 for stream in Counts Revisions Projects; do
   case "$stream" in
     Counts) inputs=("$resources/server-adapters/counts.asyncapi.yaml");;
-    Revisions) inputs=("$fixture/frontends/revisions.asyncapi.yaml");;
+    Revisions) inputs=("$resources/server-adapters/revisions.asyncapi.yaml");;
     Projects) inputs=("$resources/openapi/ir/event-stream-framing-3.1.yaml"
                       "$resources/asyncapi/ir/http-and-broker-events.yaml");;
   esac

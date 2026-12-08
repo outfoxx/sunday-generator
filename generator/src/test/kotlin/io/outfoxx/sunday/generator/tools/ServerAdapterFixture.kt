@@ -24,6 +24,8 @@ enum class ServerAdapterFixture(
   CraftProject("raml/ir/craft-project.raml"),
   OpenAPI("openapi/ir/server-adapters.yaml"),
   AsyncAPI("asyncapi/ir/server-adapters.yaml"),
+  StockRevisions("server-adapters/revisions.asyncapi.yaml"),
+  ProjectEvents("openapi/ir/event-stream-framing-3.1.yaml", "asyncapi/ir/http-and-broker-events.yaml"),
   Composed(*OpenAPI.paths, *AsyncAPI.paths),
   CraftIdentity("raml/ir/composition-identity.raml"),
   CraftComposed(*CraftIdentity.paths, "server-adapters/stock.openapi.yaml", "server-adapters/counts.asyncapi.yaml"),

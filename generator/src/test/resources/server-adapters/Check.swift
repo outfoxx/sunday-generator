@@ -67,8 +67,15 @@ private actor Users: UsersAPIDelegate {
     return "created"
   }
 
-  func optionalUser() -> String { "optional" }
-  func mixedUser() -> String { "mixed" }
+  func optionalUser() -> String {
+    calls += 1
+    return "optional"
+  }
+
+  func mixedUser() -> String {
+    calls += 1
+    return "mixed"
+  }
 }
 
 @Test func sharedUsersHTTPBehavior() async throws {

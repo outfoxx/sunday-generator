@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATES = ROOT / "generator/src/test/resources/swift/compile"
+PROFILES = ("local", "hummingbird")
 
 
 def clean_generated(workspace):
@@ -83,13 +84,20 @@ def main():
     parser.add_argument("command", choices=("prepare", "clean"))
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--package-cache", type=Path, default=ROOT / "generator/build/validation/swift/package-cache")
-    parser.add_argument("--profile", choices=("local", "hummingbird"), default="local")
+    parser.add_argument("--profiles", nargs="+", choices=PROFILES, default=["local"])
     parser.add_argument("--jobs", type=int, default=3)
     args = parser.parse_args()
-    if args.command == "prepare":
-        prepare(args.workspace.resolve(), args.package_cache.resolve(), args.jobs, args.profile)
-    else:
-        clean_generated(args.workspace.resolve())
+    # Preparing the root can invalidate nested consumers. Always prepare it first.
+    for profile in PROFILES:
+        if profile not in args.profiles:
+            continue
+        workspace = args.workspace.resolve()
+        if profile != "local":
+            workspace = workspace / f"{profile}-consumer"
+        if args.command == "prepare":
+            prepare(workspace, args.package_cache.resolve(), args.jobs, profile)
+        else:
+            clean_generated(workspace)
 
 
 if __name__ == "__main__":

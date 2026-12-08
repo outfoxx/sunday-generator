@@ -1,15 +1,15 @@
 # Shared Orders client and Hummingbird server
 
-The **Swift Orders fixture** workflow checks out `outfoxx/sunday-swift` at the
-commit in [sunday-swift.rev](sunday-swift.rev). Update that file to a fetchable
-commit when changing the runtime. Manual and reusable workflow runs can override
-the pin with the optional `swift_sha` input. The workflow builds the CLI and runs
-both Gradle Hummingbird tasks on each OS. SwiftPM compiles both sets of server
-sources before CI compares them. The fixture enables `HummingbirdServer` and
-locks its remote dependencies in `Package.resolved`. A second consumer builds
-the generated client on macOS and the shared models on Linux with default traits.
+Hummingbird runs in the regular Swift generator test partition. Hummingbird,
+Quarkus, and Litestar compile the shared server contracts and execute the HTTP
+cases in [users-http.json](../../generator/src/test/resources/server-adapters/users-http.json).
 
-To reproduce CI from a clean generator checkout, run these commands from its root:
+Use Orders to exercise the generated Swift client, the SwiftPM traits, and the
+Linux and macOS listeners together. The fixture pins the runtime in
+[sunday-swift.rev](sunday-swift.rev). It compares CLI and Gradle output, builds
+the server with the `HummingbirdServer` trait, and builds a separate consumer
+with default traits. Run from a clean generator checkout with space for sibling
+`sunday-swift`, `consumer`, and `client-only` directories:
 
 ```sh
 git clone --no-checkout https://github.com/outfoxx/sunday-swift.git ../sunday-swift
@@ -20,9 +20,25 @@ integration-tests/swift-shared-models/ci-test.sh
 
 On macOS, run `python3 integration-tests/swift-shared-models/ci-client.py` to
 start fresh regular and raw listeners, run the generated-client tests and check
-streaming uploads on the wire. CI also passes `--linux-bundle` with the Linux
-job’s listener executable and SwiftPM resource bundle. It starts those listeners
-in the same Swift Linux image used for compilation.
+streaming uploads on the wire. To exercise a Linux server from that same macOS
+client, run the preceding build steps on Linux with the same generator and runtime
+revisions. From the Linux generator checkout, package its listener and resources:
+
+```sh
+bin=$(cd ../consumer && swift build --show-bin-path)
+tar -C "$bin" -czf linux-listener.tar.gz OrdersListener SharedModelsFixture_OrdersFixture.bundle
+```
+
+Transfer the archive to the macOS checkout. With Docker running, execute:
+
+```sh
+mkdir linux-listener
+tar -C linux-listener -xzf linux-listener.tar.gz
+python3 integration-tests/swift-shared-models/ci-client.py --linux-bundle linux-listener
+```
+
+Use the same architecture and Swift Linux image for building and running the
+listener. The client script defaults to `swift:6.4.2` and accepts `--image`.
 
 For interactive fixture development, build the CLI with `./gradlew :cli:installDist`
 and generate a SwiftPM consumer alongside your `sunday-swift` checkout:

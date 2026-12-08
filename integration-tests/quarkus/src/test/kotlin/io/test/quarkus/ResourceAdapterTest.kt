@@ -106,8 +106,6 @@ class ResourceAdapterTest {
         .orElseThrow()
         .endsWith("/users"),
     )
-    assertEquals(200, request("/users/optional").statusCode())
-    assertEquals(200, request("/users/mixed").statusCode())
     assertEquals(204, request("/health").statusCode())
   }
 

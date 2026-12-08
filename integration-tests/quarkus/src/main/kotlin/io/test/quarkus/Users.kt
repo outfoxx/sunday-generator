@@ -44,7 +44,13 @@ class Users : UsersAPI {
       .build()
   }
 
-  override fun optionalUser(): RestResponse<String> = RestResponse.ok("optional")
+  override fun optionalUser(): RestResponse<String> {
+    calls.incrementAndGet()
+    return RestResponse.ok("optional")
+  }
 
-  override fun mixedUser(): RestResponse<String> = RestResponse.ok("mixed")
+  override fun mixedUser(): RestResponse<String> {
+    calls.incrementAndGet()
+    return RestResponse.ok("mixed")
+  }
 }

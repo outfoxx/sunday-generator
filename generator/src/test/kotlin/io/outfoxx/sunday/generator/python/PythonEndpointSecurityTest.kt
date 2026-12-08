@@ -165,9 +165,11 @@ class PythonEndpointSecurityTest : PythonTest() {
                   return "created"
 
               async def optional_user(self) -> str:
+                  calls.append("optional")
                   return "optional"
 
               async def mixed_user(self) -> str:
+                  calls.append("mixed")
                   return "mixed"
 
           class Health:
@@ -200,8 +202,6 @@ class PythonEndpointSecurityTest : PythonTest() {
                       media = response.headers["content-type"].partition(";")[0].strip().lower()
                       assert media == case["mediaType"], (case, response.headers)
                       assert response.content == case["body"].encode("utf-8"), (case, response.content)
-              assert client.get("/users/optional").status_code == 200
-              assert client.get("/users/mixed").status_code == 200
               assert client.get("/health").status_code == 204
 
           with TestClient(app([])) as client:

@@ -97,7 +97,7 @@ class PythonLitestarRenderer(
               PythonSymbol("pydantic", "TypeAdapter"),
               type,
               PythonSymbol("pydantic", "TypeAdapter"),
-              type,
+              parameter.renderParameterType(optional = !parameter.required, validate = true),
             ),
           )
           if (parameter.defaultValue != null) {
@@ -376,15 +376,16 @@ class PythonLitestarRenderer(
           |    async def %L(
           |%C
           |    ) -> %T:
-          |        return %T(_server_sent_events(service.%L(%C)))
+          |        events = service.%L(%C)
+          |        return %T(_server_sent_events(events))
           """.trimMargin(),
           renderRouteDecorator(access, policyKey, strictSecurity),
           id.pythonIdentifierName,
           renderHandlerParameters(),
           PythonSymbol("litestar.response", "ServerSentEvent"),
-          PythonSymbol("litestar.response", "ServerSentEvent"),
           id.pythonIdentifierName,
           renderServiceArguments(),
+          PythonSymbol("litestar.response", "ServerSentEvent"),
         )
       } else {
         PythonCodeBlock.of(
@@ -828,13 +829,22 @@ class PythonLitestarRenderer(
 
   private fun GeneratedParameter.wireName(): String = serializationName ?: name
 
-  private fun GeneratedParameter.renderParameterType(optional: Boolean = false): PythonCodeBlock {
+  private fun GeneratedParameter.renderParameterType(
+    optional: Boolean = false,
+    validate: Boolean = false,
+  ): PythonCodeBlock {
     val constantContentType =
       (constantValue as? String)?.takeIf {
         location == GeneratedParameter.Location.HEADER && wireName().equals("Content-Type", ignoreCase = true)
       }
     val valueType = constantContentType?.renderPythonLiteralType() ?: type.renderServerPythonType(nullable = false)
-    return if (optional || type.nullable) PythonCodeBlock.of("%C | None", valueType) else valueType
+    val constrained =
+      if (validate && type.kind == GeneratedTypeRef.Kind.SCALAR) {
+        modelProperties.renderValidatedType(valueType, validation, "parameter '$name'", type)
+      } else {
+        valueType
+      }
+    return if (optional || type.nullable) PythonCodeBlock.of("%C | None", constrained) else constrained
   }
 
   private fun GeneratedParameter.renderDefaultValue(): PythonCodeBlock =

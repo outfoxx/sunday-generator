@@ -1,5 +1,8 @@
 [
   {"method": "GET", "path": "/users/private", "authenticated": false, "status": 401, "delegateCalls": 0},
   {"method": "GET", "path": "/users/private", "authenticated": true, "status": 200, "delegateCalls": 1, "mediaType": "text/plain", "body": "private:Renée"},
-  {"method": "POST", "path": "/users", "authenticated": false, "status": 201, "delegateCalls": 1, "mediaType": "text/plain", "body": "created"}
+  {"method": "POST", "path": "/users", "authenticated": false, "status": 201, "delegateCalls": 1, "mediaType": "text/plain", "body": "created"},
+  {"method": "GET", "path": "/users/optional", "authenticated": false, "status": 200, "delegateCalls": 1, "mediaType": "text/plain", "body": "optional"},
+  {"method": "GET", "path": "/users/mixed", "authenticated": false, "status": 200, "delegateCalls": 1, "mediaType": "text/plain", "body": "mixed"},
+  {"method": "GET", "path": "/users/x", "authenticated": true, "status": 400, "delegateCalls": 0}
 ]

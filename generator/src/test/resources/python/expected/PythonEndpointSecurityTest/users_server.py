@@ -6,9 +6,9 @@ from litestar.exceptions import NotAuthorizedException, ValidationException
 from litestar.handlers import BaseRouteHandler
 from litestar.params import FromPath
 from litestar.response import Response
-from pydantic import TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 from sunday.litestar import ServerResponse as _SundayServerResponse
-from typing import Any, Protocol, cast
+from typing import Annotated, Any, Protocol, cast
 
 __all__ = ["UsersService", "create_users_router"]
 
@@ -23,7 +23,7 @@ def _decode_request_parameter[T](adapter: TypeAdapter[T], value: object) -> T:
         ) from error
 
 
-_get_user_user_id_adapter: TypeAdapter[str] = TypeAdapter(str)
+_get_user_user_id_adapter: TypeAdapter[str] = TypeAdapter(Annotated[str, Field(min_length=2)])
 
 
 class UsersService(Protocol):
