@@ -1,17 +1,19 @@
 openapi: 3.1.0
 info: {title: UUID parameters, version: '1'}
+x-sunday-apiId: craft
 paths:
   /ids/{id}:
     get:
       operationId: read
+      x-sunday-service: Identifiers
       parameters:
         - in: path
           name: id
           required: true
-          schema: {type: string, format: uuid, pattern: '^[a-f0-9-]+$'}
+          schema: {type: string, format: uuid, minLength: 36, maxLength: 36, pattern: '^[a-f0-9-]+$'}
         - in: query
           name: other
-          schema: {type: string, format: uuid, pattern: '^[a-f0-9-]+$'}
+          schema: {type: string, format: uuid, pattern: '^[A-F0-9-]+$'}
         - in: header
           name: fallback
           schema: {type: string, format: uuid, pattern: '^[a-f0-9-]+$', default: 'abcdefab-1122-3344-5566-778899aabbcc'}

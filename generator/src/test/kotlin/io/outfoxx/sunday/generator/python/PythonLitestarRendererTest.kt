@@ -40,7 +40,7 @@ import org.junit.jupiter.api.Test
 class PythonLitestarRendererTest : PythonTest() {
 
   @Test
-  fun `formatted parameters validate the wire string before delegate conversion`(compiler: PythonCompiler) {
+  fun `formatted date parameters validate the wire string before delegate conversion`(compiler: PythonCompiler) {
     val service =
       GeneratedService(
         "Items",
@@ -49,16 +49,9 @@ class PythonLitestarRendererTest : PythonTest() {
             GeneratedOperation(
               "lookup",
               "GET",
-              "/items/{id}",
+              "/items",
               parameters =
                 listOf(
-                  GeneratedParameter(
-                    "id",
-                    GeneratedParameter.Location.PATH,
-                    GeneratedTypeRef.scalar("string", format = "uuid"),
-                    required = true,
-                    validation = mapOf("minLength" to "36", "maxLength" to "36", "pattern" to "^[A-F]"),
-                  ),
                   GeneratedParameter(
                     "day",
                     GeneratedParameter.Location.QUERY,
@@ -78,26 +71,23 @@ class PythonLitestarRendererTest : PythonTest() {
         smokeCode =
           """
           from datetime import date
-          from uuid import UUID
           from litestar import Litestar
           from litestar.testing import TestClient
           from api.items_server import create_items_router
 
           calls = []
           class Delegate:
-              async def lookup(self, id, day):
-                  calls.append((id, day))
+              async def lookup(self, day):
+                  calls.append(day)
 
-          identifier = "ABCDEFAB-1234-1234-1234-123456789ABC"
           with TestClient(Litestar([create_items_router(Delegate())])) as client:
               for suffix in ["", "?day=2026-12-09"]:
-                  response = client.get(f"/items/{identifier}{suffix}")
+                  response = client.get(f"/items{suffix}")
                   assert response.status_code == 204, response.text
-              for path in [identifier.lower(), identifier.replace("-", ""), "A" * 36,
-                           identifier + "?day=2025-12-08", identifier + "?day=2026-02-30"]:
-                  response = client.get("/items/" + path)
+              for day in ["2025-12-08", "2026-02-30"]:
+                  response = client.get("/items", params={"day": day})
                   assert response.status_code == 400, response.text
-          assert calls == [(UUID(identifier), date(2026, 12, 8)), (UUID(identifier), date(2026, 12, 9))], calls
+          assert calls == [date(2026, 12, 8), date(2026, 12, 9)], calls
           """.trimIndent(),
       ),
     )

@@ -31,7 +31,7 @@ class ServerBehaviorTest {
   lateinit var baseUri: URI
 
   @ParameterizedTest
-  @ValueSource(strings = ["feeds", "metadata", "policies", "transfer"])
+  @ValueSource(strings = ["feeds", "metadata", "policies", "transfer", "uuids"])
   fun `generated routes implement the shared server behaviors`(suite: String) {
     val script = Path.of(requireNotNull(javaClass.getResource("/server-adapters/behavior/wire.py")).toURI())
     val process =

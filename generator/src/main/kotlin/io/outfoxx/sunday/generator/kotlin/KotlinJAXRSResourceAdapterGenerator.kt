@@ -26,12 +26,14 @@ import com.squareup.kotlinpoet.ParameterSpec
 import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.PropertySpec
+import com.squareup.kotlinpoet.STRING
 import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.TypeSpec
 import com.squareup.kotlinpoet.UNIT
 import com.squareup.kotlinpoet.joinToCode
 import io.outfoxx.sunday.generator.ir.emit.GeneratedEndpointAccess
 import io.outfoxx.sunday.generator.ir.emit.GeneratedEndpointPolicy
+import io.outfoxx.sunday.generator.kotlin.utils.BeanValidationTypes
 import io.outfoxx.sunday.generator.kotlin.utils.JaxRsTypes
 import io.outfoxx.sunday.generator.kotlin.utils.MULTI
 import io.outfoxx.sunday.generator.kotlin.utils.VERTX_MUTINY_BUFFER
@@ -44,6 +46,14 @@ internal class KotlinJAXRSResourceAdapterGenerator(
   private val securityGenerator: KotlinJAXRSSecurityGenerator? = null,
   private val quarkusSecurityGenerator: KotlinQuarkusSecurityGenerator? = null,
 ) {
+
+  private val uuidType = ClassName("java.util", "UUID")
+  private val validation =
+    if (jaxRsTypes == JaxRsTypes.JAVAX) BeanValidationTypes.JAVAX else BeanValidationTypes.JAKARTA
+  private val wireAnnotations =
+    JaxRsTypes.ParamType.entries
+      .map(jaxRsTypes::paramAnnotation)
+      .toSet()
 
   fun resourceTypeName(serviceTypeName: ClassName): ClassName =
     serviceTypeName.peerClass("${serviceTypeName.simpleName}Resource")
@@ -109,13 +119,56 @@ internal class KotlinJAXRSResourceAdapterGenerator(
     endpoint: FunSpec.Builder,
     function: FunSpec,
   ) {
+    val names = NameAllocator()
+    endpoint.parameters.forEach { names.newName(it.name) }
+    val arguments = delegateArguments(endpoint, function, names)
     val upload = function.parameters.singleOrNull { quarkus && it.type == MULTI.parameterizedBy(VERTX_MUTINY_BUFFER) }
     if (upload != null) {
-      bindStreamingUpload(endpoint, function, upload)
+      bindStreamingUpload(endpoint, function, upload, arguments, names)
     } else {
-      val arguments = function.parameters.map { CodeBlock.of("%N", it.name) }.joinToCode(", ")
-      endpoint.addStatement(delegateCall(function), function.name, arguments)
+      endpoint.addStatement(delegateCall(function), function.name, arguments.joinToCode(", "))
     }
+  }
+
+  private fun delegateArguments(
+    endpoint: FunSpec.Builder,
+    function: FunSpec,
+    names: NameAllocator,
+  ): MutableList<CodeBlock> {
+    val arguments = function.parameters.map { CodeBlock.of("%N", it.name) }.toMutableList()
+    val constrained =
+      function.parameters.withIndex().filter { (_, parameter) ->
+        parameter.type.copy(nullable = false) == uuidType &&
+          parameter.annotations.any { it.typeName == validation.pattern || it.typeName == validation.size } &&
+          parameter.annotations.any { it.typeName in wireAnnotations }
+      }
+    if (constrained.isEmpty()) return arguments
+
+    val parse = names.newName("parseUuid")
+    val badRequest = ClassName(jaxRsTypes.path.packageName, "BadRequestException")
+    endpoint.beginControlFlow("fun %N(text: %T): %T", parse, STRING, uuidType)
+    endpoint.beginControlFlow("val uuid = try")
+    endpoint.addStatement("%T.fromString(text)", uuidType)
+    endpoint.nextControlFlow("catch (_: %T)", IllegalArgumentException::class)
+    endpoint.addStatement("throw %T()", badRequest)
+    endpoint.endControlFlow()
+    // UUID.fromString also accepts abbreviated groups, which are outside the UUID wire format.
+    endpoint.addStatement("if (!uuid.toString().equals(text, ignoreCase = true)) throw %T()", badRequest)
+    endpoint.addStatement("return uuid")
+    endpoint.endControlFlow()
+
+    for ((index, parameter) in constrained) {
+      // Bean Validation checks the endpoint's string before the delegate receives its UUID.
+      val nullable = parameter.type.isNullable
+      endpoint.parameters[index] = parameter.toBuilder(type = STRING.copy(nullable = nullable)).build()
+      arguments[index] =
+        if (nullable) {
+          CodeBlock.of("%N?.let(::%N)", parameter.name, parse)
+        } else {
+          CodeBlock.of("%N(%N)", parse, parameter.name)
+        }
+    }
+    return arguments
   }
 
   private fun delegateCall(function: FunSpec): String =
@@ -125,9 +178,9 @@ internal class KotlinJAXRSResourceAdapterGenerator(
     endpoint: FunSpec.Builder,
     function: FunSpec,
     upload: ParameterSpec,
+    arguments: MutableList<CodeBlock>,
+    names: NameAllocator,
   ) {
-    val names = NameAllocator()
-    function.parameters.forEach { names.newName(it.name) }
     val subscribed = names.newName("subscribed")
     val maximum = names.newName("maxBytes")
     val received = names.newName("bytesRead")
@@ -171,12 +224,13 @@ internal class KotlinJAXRSResourceAdapterGenerator(
       ClassName("jakarta.ws.rs", "WebApplicationException"),
     )
     if (retry) endpoint.beginControlFlow("try")
-    val arguments = function.parameters.map { CodeBlock.of("%N", if (it == upload) body else it.name) }.joinToCode(", ")
+    arguments[function.parameters.indexOf(upload)] = CodeBlock.of("%N", body)
+    val delegateArguments = arguments.joinToCode(", ")
     val resultType = (function.returnType as? ParameterizedTypeName)?.rawType
     if (resultType == ClassName("org.jboss.resteasy.reactive", "RestResponse")) {
       // A delegate can return without subscribing. Enforce the limit before sending its response.
       val result = names.newName("result")
-      endpoint.addStatement("val %N = this.delegate.%N(%L)", result, function.name, arguments)
+      endpoint.addStatement("val %N = this.delegate.%N(%L)", result, function.name, delegateArguments)
       val awaitCompletion =
         if (KModifier.SUSPEND in function.modifiers) {
           CodeBlock.of(
@@ -195,7 +249,7 @@ internal class KotlinJAXRSResourceAdapterGenerator(
       )
       endpoint.addStatement("return %N", result)
     } else {
-      endpoint.addStatement(delegateCall(function), function.name, arguments)
+      endpoint.addStatement(delegateCall(function), function.name, delegateArguments)
     }
     if (retry) {
       // SmallRye can re-enter the method. Once subscribed, the request body cannot be replayed.

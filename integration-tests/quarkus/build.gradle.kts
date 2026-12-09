@@ -80,6 +80,7 @@ val behaviorContracts =
         "server-adapters/behavior/policies.yaml",
         "server-adapters/behavior/metadata.yaml",
         "server-adapters/behavior/transfer.yaml",
+        "server-adapters/behavior/uuids.yaml",
       )
   ).map(serverResources::file)
 

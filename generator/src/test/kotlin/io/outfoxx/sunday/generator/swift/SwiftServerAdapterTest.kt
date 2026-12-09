@@ -29,6 +29,7 @@ import io.outfoxx.sunday.generator.tools.ServerAdapterFixture
 import io.outfoxx.sunday.test.extensions.RequiresHummingbird
 import io.outfoxx.sunday.test.extensions.ResourceExtension
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -66,7 +67,7 @@ class SwiftServerAdapterTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["Feeds", "Policies", "Transfer", "Envelope", "Metadata", "Raw"])
+  @ValueSource(strings = ["Feeds", "Policies", "Transfer", "Envelope", "Metadata", "Raw", "UUIDs"])
   fun `generated routes implement the shared server behaviors`(
     suite: String,
     compiler: SwiftCompiler,
@@ -75,6 +76,7 @@ class SwiftServerAdapterTest {
     val paths =
       when (suite) {
         "Feeds" -> Path.of(ResourceExtension.get("$folder/feeds.sources")).toFile().readLines()
+        "UUIDs" -> listOf("$folder/uuids.yaml")
         "Metadata" -> listOf("$folder/metadata.yaml")
         "Policies" -> listOf("$folder/policies.yaml")
         "Transfer" -> listOf("$folder/transfer.yaml", "$folder/download.yaml")
@@ -106,16 +108,12 @@ class SwiftServerAdapterTest {
     }
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = ["Forms", "UUIDs"])
-  fun `generated routes decode typed request values`(
-    suite: String,
-    compiler: SwiftCompiler,
-  ) {
+  @Test
+  fun `form and multipart requests decode typed fields`(compiler: SwiftCompiler) {
     val folder = "server-adapters/behavior"
-    generate(compiler, listOf("$folder/${suite.lowercase()}.yaml"))
+    generate(compiler, listOf("$folder/forms.yaml"))
     Files.createDirectories(compiler.testsDir)
-    Files.copy(Path.of(ResourceExtension.get("$folder/$suite.swift")), compiler.testsDir.resolve("$suite.swift"))
+    Files.copy(Path.of(ResourceExtension.get("$folder/Forms.swift")), compiler.testsDir.resolve("Forms.swift"))
     assertTrue(compileAndTestGeneratedFiles(compiler))
   }
 

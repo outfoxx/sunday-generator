@@ -4,6 +4,7 @@ These tests generate server routes and drive them over HTTP. The Kotlin and Pyth
 
 | Behavior | Hummingbird | Quarkus | Litestar |
 | --- | --- | --- | --- |
+| UUID parameters validate their wire spelling before conversion, including optional values and header defaults | Yes | Yes | Yes |
 | Typed and discriminated events, AsyncAPI 2 and 3 HTTP channels, composed subscriptions and broker route exclusion | Yes | Yes | Yes |
 | First event before completion, cleanup on client disconnect, server-initiated EOF | Yes | Yes | Yes |
 | Event IDs, retry delays, comment heartbeats, resume cursor and raw frames | Yes | Yes | Typed events only |

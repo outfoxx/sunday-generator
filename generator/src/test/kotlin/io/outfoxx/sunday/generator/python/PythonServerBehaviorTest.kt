@@ -29,19 +29,29 @@ import io.outfoxx.sunday.test.extensions.RequiresPythonRuntime
 import io.outfoxx.sunday.test.extensions.ResourceExtension
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
-import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
-/** Exercises generated Litestar subscriptions through the shared HTTP client. */
+/** Exercises generated Litestar routes through the shared HTTP client. */
 @RequiresPythonRuntime(PythonRuntimeProfile.LITESTAR)
 @Tag("requests")
 class PythonServerBehaviorTest : PythonTest() {
-  @Test
-  fun `HTTP subscriptions stream the shared server events`(compiler: PythonCompiler) {
+  @ParameterizedTest
+  @ValueSource(strings = ["feeds", "uuids"])
+  fun `generated routes implement the shared server behaviors`(
+    suite: String,
+    compiler: PythonCompiler,
+  ) {
     val folder = "server-adapters/behavior"
-    val paths = Path.of(ResourceExtension.get("$folder/feeds.sources")).toFile().readLines()
+    val paths =
+      if (suite == "feeds") {
+        Path.of(ResourceExtension.get("$folder/feeds.sources")).toFile().readLines()
+      } else {
+        listOf("$folder/$suite.yaml")
+      }
     val api =
       GeneratedApiIrExporter(GeneratedApiIrOptions(generationMode = GenerationMode.Server))
         .export(paths.map(ResourceExtension::get))
@@ -54,13 +64,14 @@ class PythonServerBehaviorTest : PythonTest() {
           aggregateServiceName = "Behavior",
         ),
       ).generateModules(GeneratedOutputSelection(GeneratedTypeCategory.entries.toSet()))
-    for (name in listOf("wire.py", "feeds_litestar.py")) {
+    for (name in listOf("wire.py", "litestar_listener.py", "${suite}_litestar.py")) {
       Files.copy(
         Path.of(ResourceExtension.get("$folder/$name")),
         compiler.workDir.resolve(name),
         StandardCopyOption.REPLACE_EXISTING,
       )
     }
-    assertTrue(compileModules(compiler, modules, smokeCode = "from feeds_litestar import verify; verify()"))
+    val smoke = "from litestar_listener import verify; verify('${suite}_litestar', '$suite')"
+    assertTrue(compileModules(compiler, modules, smokeCode = smoke))
   }
 }

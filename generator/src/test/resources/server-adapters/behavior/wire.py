@@ -7,6 +7,37 @@ from contextlib import ExitStack, closing
 from urllib.parse import urlsplit
 
 
+def check_uuids(get):
+    identifier = "aabbccdd-1122-3344-5566-778899aabbcc"
+    fallback = "abcdefab-1122-3344-5566-778899aabbcc"
+    path = "/ids/" + identifier
+
+    def accepted(uri, headers, expected):
+        status, _, body = get(uri, headers)
+        assert status == 200, (uri, status, body)
+        values, calls = body.decode().rsplit("|", 1)
+        assert values == expected, (uri, expected, values)
+        return int(calls)
+
+    defaults = f"{identifier.upper()}|absent|{fallback.upper()}"
+    first = accepted(path, {}, defaults)
+    explicit = f"{identifier.upper()}|{fallback.upper()}|{identifier.upper()}"
+    assert accepted(path + "?other=" + fallback.upper(), {"fallback": identifier}, explicit) == first + 1
+    for uri, headers in [
+        ("/ids/" + identifier.upper(), {}),
+        ("/ids/" + identifier.replace("-", ""), {}),
+        ("/ids/" + "a" * 36, {}),
+        (path + "?other=" + fallback, {}),
+        (path + "?other=ABCD", {}),
+        (path + "?other=1-2-3-4-5", {}),
+        (path, {"fallback": fallback.upper()}),
+        (path, {"fallback": "abcd"}),
+    ]:
+        status, _, body = get(uri, headers)
+        assert status == 400, (uri, headers, status, body)
+    assert accepted(path, {}, defaults) == first + 2, "rejected UUIDs reached the delegate"
+
+
 def check_feeds(get):
     for path, expected in [
         ("/stock/counts", [{"count": 7}, {"count": 12}]),
@@ -215,7 +246,7 @@ def check_downloads(address):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url")
-    parser.add_argument("suite", choices=["feeds", "policies", "transfer", "metadata"])
+    parser.add_argument("suite", choices=["uuids", "feeds", "policies", "transfer", "metadata"])
     parser.add_argument("--quarkus", action="store_true")
     args = parser.parse_args()
     address = urlsplit(args.url)
@@ -226,7 +257,9 @@ def main():
             response = client.getresponse()
             return response.status, {k.lower(): v for k, v in response.getheaders()}, response.read()
 
-    if args.suite == "feeds":
+    if args.suite == "uuids":
+        check_uuids(get)
+    elif args.suite == "feeds":
         check_feeds(get)
         check_sessions(address, get)
     elif args.suite == "metadata":

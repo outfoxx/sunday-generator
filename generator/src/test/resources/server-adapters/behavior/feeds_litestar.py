@@ -1,8 +1,5 @@
 """Run the shared HTTP/SSE assertions against the generated aggregate Litestar router."""
 import asyncio
-import socket
-import subprocess
-import sys
 
 from litestar import Litestar
 from behavior_api.api_server import create_behavior_router
@@ -48,23 +45,3 @@ class Sessions:
 
 feeds = Feeds()
 app = Litestar([create_behavior_router(counts=feeds, revisions=feeds, events=feeds, orders=feeds, sessions=Sessions())])
-
-
-def verify():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
-        port = listener.getsockname()[1]
-        server = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "feeds_litestar:app", "--app-dir", "src", "--fd", str(listener.fileno())],
-            pass_fds=(listener.fileno(),),
-        )
-        try:
-            subprocess.run([sys.executable, "wire.py", f"http://127.0.0.1:{port}", "feeds"], check=True, timeout=30)
-        finally:
-            server.terminate()
-            try:
-                server.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait()

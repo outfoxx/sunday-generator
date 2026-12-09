@@ -65,6 +65,15 @@ class KotlinJAXRSResourceAdapterTest {
 
   @ParameterizedTest
   @ValueSource(strings = ["javax", "jakarta"])
+  fun `UUID wire validation compiles for standard JAX-RS resources`(target: String) {
+    val registry = registry(target)
+    val api = export("server-adapters/behavior/uuids.yaml")
+    KotlinJAXRSIrGenerator(api, registry, options(target)).generateServiceTypes()
+    assertEquals(KotlinCompilation.ExitCode.OK, compileTypes(registry.buildTypes()))
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["javax", "jakarta"])
   fun `optional text body servers compile without Jackson`(target: String) {
     val source = export("optional-bodies/api.yaml")
     val api =
