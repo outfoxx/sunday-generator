@@ -79,7 +79,13 @@ internal fun GeneratedModelProperties.renderFieldConstraints(
           "max_length=%L",
           value.pythonNonNegativeIntegerLiteral("constraint '$name' on $context"),
         )
-      "pattern" -> PythonCodeBlock.of("pattern=%S", value)
+      "pattern" ->
+        if (value.containsLookaround()) {
+          // A compiled pattern selects Python's re engine on both model fields and standalone adapters.
+          PythonCodeBlock.of("pattern=%T(%S)", PythonSymbol("re", "compile", "_compile_regex"), value)
+        } else {
+          PythonCodeBlock.of("pattern=%S", value)
+        }
       "uniqueItems" -> {
         when (value) {
           "true" ->
@@ -99,6 +105,23 @@ internal fun GeneratedModelProperties.renderFieldConstraints(
       else -> genError("Unsupported Python validation '$name' on $context")
     }
   }
+
+private val lookaroundPrefixes = listOf("(?=", "(?!", "(?<=", "(?<!")
+
+private fun String.containsLookaround(): Boolean {
+  var inCharacterClass = false
+  var index = 0
+  while (index < length) {
+    when (this[index]) {
+      '\\' -> index++
+      '[' -> inCharacterClass = true
+      ']' -> inCharacterClass = false
+      '(' -> if (!inCharacterClass && lookaroundPrefixes.any { startsWith(it, index) }) return true
+    }
+    index++
+  }
+  return false
+}
 
 private fun String.renderExclusiveConstraint(
   pythonName: String,

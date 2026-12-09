@@ -31,18 +31,69 @@ import io.outfoxx.sunday.generator.python.tools.compileModules
 import io.outfoxx.sunday.generator.tools.pythonPlacement
 import io.outfoxx.sunday.test.extensions.PythonRuntimeProfile
 import io.outfoxx.sunday.test.extensions.RequiresPythonRuntime
+import io.outfoxx.sunday.test.extensions.ResourceUri
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 
 @RequiresPythonRuntime(PythonRuntimeProfile.HTTPX)
 @Tag("requests")
 class PythonScalarAdapterTest : PythonTest() {
+
+  @Test
+  fun `look-around validates model fields and client path parameters`(
+    @ResourceUri("openapi/ir/python-pattern-lookaround.yaml") uri: URI,
+    compiler: PythonCompiler,
+  ) {
+    val api = GeneratedApiIrExporter().export(uri)
+    val modules =
+      PythonSundayIrGenerator(api, PythonGeneratorOptions(placement = pythonPlacement("item_api")))
+        .generateModules(GeneratedOutputSelection(GeneratedTypeCategory.entries.toSet()))
+    assertTrue(
+      compileModules(
+        compiler,
+        modules,
+        smokeCode =
+          """
+          import asyncio
+          from pydantic import ValidationError
+          from sunday.errors import RequestEncodingError
+          from sunday.httpx import HttpxTransport
+          from item_api.items import ItemsClient
+          from item_api.models import Item
+
+          async def check_names():
+              async with HttpxTransport(base_url="https://example.test") as transport:
+                  client = ItemsClient(transport)
+                  for name in ["report.txt", ".hidden", "..."]:
+                      assert Item(itemName=name, compile="É").item_name == name
+                      request = await client.get_item(name).transport_request()
+                      assert request.url.path == "/items/" + name
+                  for name in [".", "..", "a/b", "", "x" * 101]:
+                      try:
+                          Item(itemName=name, compile="É")
+                      except ValidationError as error:
+                          assert error.errors()[0]["loc"] == ("itemName",)
+                      else:
+                          raise AssertionError(f"Model accepted {name!r}")
+                      try:
+                          await client.get_item(name).transport_request()
+                      except RequestEncodingError:
+                          pass
+                      else:
+                          raise AssertionError(f"Path parameter accepted {name!r}")
+
+          asyncio.run(check_names())
+          """.trimIndent(),
+      ),
+    )
+  }
 
   @ParameterizedTest
   @ValueSource(booleans = [false, true])
