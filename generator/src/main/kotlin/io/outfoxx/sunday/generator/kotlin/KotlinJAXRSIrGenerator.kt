@@ -69,6 +69,7 @@ import io.outfoxx.sunday.generator.ir.GeneratedStreaming
 import io.outfoxx.sunday.generator.ir.GeneratedTypeRef
 import io.outfoxx.sunday.generator.ir.GeneratedZanzibarJwtUserSource
 import io.outfoxx.sunday.generator.ir.GeneratedZanzibarUserSource
+import io.outfoxx.sunday.generator.ir.allowsHttpSubscriptions
 import io.outfoxx.sunday.generator.ir.allowsUnknown
 import io.outfoxx.sunday.generator.ir.emit.GeneratedApiIndex
 import io.outfoxx.sunday.generator.ir.emit.GeneratedDiscriminatorFallback
@@ -913,13 +914,13 @@ class KotlinJAXRSIrGenerator(
     services
       .mapNotNull { service ->
         service
-          .copy(operations = service.operations.filter { operation -> operation.isJaxRsOperation() })
+          .copy(operations = service.operations.filter { operation -> operation.isJaxRsOperation(service) })
           .takeIf { filtered -> filtered.operations.isNotEmpty() }
       }
 
-  private fun GeneratedOperation.isJaxRsOperation(): Boolean =
+  private fun GeneratedOperation.isJaxRsOperation(service: GeneratedService): Boolean =
     method.uppercase() !in asyncApiOperationMethods ||
-      (path.startsWith("/") && !hasNonHttpProtocolBinding())
+      (path.startsWith("/") && !hasNonHttpProtocolBinding() && service.allowsHttpSubscriptions())
 
   private fun GeneratedOperation.hasNonHttpProtocolBinding(): Boolean =
     protocol

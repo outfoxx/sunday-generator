@@ -29,6 +29,7 @@ import io.outfoxx.swiftpoet.joinToCode
 
 /** Adapts typed storage to the same lazy field view accepted by dynamic-property validators. */
 internal class SwiftValidationViews(
+  private val runtime: SwiftModelRuntime,
   private val properties: GeneratedModelProperties,
   private val modelFor: (GeneratedTypeRef) -> GeneratedModel?,
   private val modelName: (GeneratedModel) -> DeclaredTypeName,
@@ -36,8 +37,8 @@ internal class SwiftValidationViews(
   private val isFreeform: (GeneratedModel) -> Boolean,
   private val storedModelName: (GeneratedModel) -> DeclaredTypeName = modelName,
 ) {
-  val valueType = SwiftValueConstraints.valueType
-  private val objectSchema = DeclaredTypeName.typeName("Sunday.ModelObjectValidation")
+  val valueType = runtime.valueConstraints.valueType
+  private val objectSchema = runtime.type("ModelObjectValidation")
 
   fun project(
     reference: GeneratedTypeRef,
@@ -69,7 +70,7 @@ internal class SwiftValidationViews(
       } else {
         CodeBlock.of(
           "%T.view(%L)",
-          SwiftModelValidation.name(if (useReferenceTypes) storedModelName(model) else modelName(model)),
+          runtime.validation.name(if (useReferenceTypes) storedModelName(model) else modelName(model)),
           value,
         )
       }
@@ -112,7 +113,7 @@ internal class SwiftValidationViews(
     extensions: String?,
     referenceType: Boolean,
     unknown: Boolean = false,
-    validatorName: DeclaredTypeName = SwiftModelValidation.name(modelName(model)),
+    validatorName: DeclaredTypeName = runtime.validation.name(modelName(model)),
     patchField: (GeneratedModelProperty) -> Boolean = { model.patchable },
     storageProperty: (GeneratedModelProperty) -> GeneratedModelProperty = { it },
     patchReferenceTypes: (GeneratedModelProperty) -> Boolean = { true },
@@ -182,7 +183,7 @@ internal class SwiftValidationViews(
       fun addParents(current: GeneratedModel) {
         if (!visited.add(current)) return
         current.inherits.mapNotNull(modelFor).forEach { parent ->
-          add(SwiftModelValidation.name(modelName(parent)))
+          add(runtime.validation.name(modelName(parent)))
           addParents(parent)
         }
       }
@@ -287,7 +288,7 @@ internal class SwiftValidationViews(
                 declaration.kind ==
                   GeneratedTypeRef.Kind.ARRAY
               }?.let { it.copy(nullable = properties.acceptsNull(it)) }
-          beginControlFlow("if", "!(%L)", SwiftValueConstraints.check(property, CodeBlock.of("value"), elementType))
+          beginControlFlow("if", "!(%L)", runtime.valueConstraints.check(property, CodeBlock.of("value"), elementType))
           addStatement("valid = false")
           endControlFlow("if")
           addStatement("return valid")
@@ -322,8 +323,8 @@ internal class SwiftValidationViews(
       if (isFreeform(model)) return CodeBlock.of("true")
       return CodeBlock.of(
         "value.validateNested(mode, schema: %T.self, context: &context) { value, mode, context in %T.isValid(normalized: value, mode, context: &context) }",
-        SwiftModelValidation.name(modelName(model)),
-        SwiftModelValidation.name(modelName(model)),
+        runtime.validation.name(modelName(model)),
+        runtime.validation.name(modelName(model)),
       )
     }
     if (reference.kind in setOf(GeneratedTypeRef.Kind.ARRAY, GeneratedTypeRef.Kind.MAP)) {
@@ -390,7 +391,7 @@ internal class SwiftValidationViews(
     } else {
       CodeBlock.of(
         "%T.%L.isValid(value, context: &context)",
-        DeclaredTypeName.typeName("Sunday.ModelStringFormat"),
+        runtime.type("ModelStringFormat"),
         format,
       )
     }

@@ -1,0 +1,18 @@
+openapi: 3.1.0
+info: {title: Reactive uploads, version: '1'}
+paths:
+  /uploads/reactive:
+    post:
+      operationId: reactiveUpload
+      x-sunday-policy:
+        server:
+          retry: {maxRetries: 1, jitter: PT0S}
+      parameters:
+        - {in: query, name: consume, schema: {type: boolean, default: false}}
+      requestBody:
+        required: true
+        x-sunday-streaming: server
+        content:
+          application/octet-stream: {schema: {type: string, format: binary}}
+      responses:
+        '204': {description: Accepted}

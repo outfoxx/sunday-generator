@@ -40,6 +40,16 @@ paths:
           application/json: {schema: {$ref: '#/components/schemas/OptionalInput'}}
       responses:
         '204': {description: Accepted}
+  /native/unreadUpload:
+    post:
+      operationId: unreadUpload
+      requestBody:
+        required: true
+        x-sunday-streaming: server
+        content:
+          application/octet-stream: {schema: {type: string, format: binary}}
+      responses:
+        '204': {description: Accepted}
 components:
   schemas:
     OptionalInput:

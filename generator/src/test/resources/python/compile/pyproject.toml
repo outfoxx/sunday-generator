@@ -8,7 +8,7 @@ dependencies = [
 
 [project.optional-dependencies]
 httpx = ["sunday-python[httpx]>=2.0.0b14,<2.1"]
-litestar = ["sunday-python[litestar]>=2.0.0b14,<2.1"]
+litestar = ["sunday-python[litestar]>=2.0.0b14,<2.1", "uvicorn>=0.30,<1"]
 
 [dependency-groups]
 dev = [

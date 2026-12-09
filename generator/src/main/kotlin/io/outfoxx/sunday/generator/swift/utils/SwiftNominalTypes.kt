@@ -33,6 +33,7 @@ import io.outfoxx.swiftpoet.TypeSpec
 
 /** Validating raw-value structs and scalar enums with one shared construction/decoding path. */
 internal class SwiftNominalTypes(
+  private val runtime: SwiftModelRuntime,
   private val nominal: GeneratedNominalTypes,
   private val views: () -> SwiftValidationViews,
   private val modelName: (GeneratedModel) -> DeclaredTypeName,
@@ -46,7 +47,7 @@ internal class SwiftNominalTypes(
     }
 
   fun validator(model: GeneratedModel): TypeSpec.Builder {
-    val name = SwiftModelValidation.name(modelName(model))
+    val name = runtime.validation.name(modelName(model))
     val reference = if (model.nominal) nominal.scalar(model).type else nominal.unionType(model)
     val raw = typeName(reference)
     val body =
@@ -68,7 +69,7 @@ internal class SwiftNominalTypes(
           .addStatement("if !valid && !context.collectsDiagnostics { return false }")
           .apply {
             assertions.drop(1).forEach { assertion ->
-              beginControlFlow("if", "!(%L)", SwiftValueConstraints.check(assertion, CodeBlock.of("value")))
+              beginControlFlow("if", "!(%L)", runtime.valueConstraints.check(assertion, CodeBlock.of("value")))
               addStatement("valid = false")
               addStatement("if !context.collectsDiagnostics { return false }")
               endControlFlow("if")
@@ -84,7 +85,7 @@ internal class SwiftNominalTypes(
               beginControlFlow(
                 "if",
                 "context.matches({ context in %T.isValid(normalized: value, mode, context: &context) })",
-                SwiftModelValidation.name(modelName(branch)),
+                runtime.validation.name(modelName(branch)),
               )
               addStatement("matches.append(%L)", index)
               endControlFlow("if")
@@ -101,7 +102,7 @@ internal class SwiftNominalTypes(
             addStatement("return true")
           }.build()
       }
-    return SwiftModelValidation
+    return runtime.validation
       .type(
         name,
         modelName(model),
@@ -112,11 +113,11 @@ internal class SwiftNominalTypes(
           .addModifiers(STATIC)
           .addDoc("Projects the raw scalar without constructing or encoding an application model.\n")
           .addParameter("_", "value", modelName(model))
-          .returns(SwiftValueConstraints.valueType)
+          .returns(runtime.valueConstraints.valueType)
           .addStatement("return %L", views().project(reference, CodeBlock.of("value.rawValue")))
           .build(),
       ).addFunction(
-        SwiftModelValidation
+        runtime.validation
           .function(raw, "rawValue", "rawValue")
           .addModifiers(STATIC)
           .addStatement(
@@ -124,8 +125,8 @@ internal class SwiftNominalTypes(
             views().project(reference, CodeBlock.of("rawValue")),
           ).build(),
       ).addFunction(
-        SwiftModelValidation
-          .function(SwiftValueConstraints.valueType, "value", "normalized")
+        runtime.validation
+          .function(runtime.valueConstraints.valueType, "value", "normalized")
           .addModifiers(STATIC)
           .addCode(body)
           .build(),
@@ -146,7 +147,7 @@ internal class SwiftNominalTypes(
           HASHABLE,
           SENDABLE,
           CUSTOM_STRING_CONVERTIBLE,
-          SwiftModelValidation.validatable,
+          runtime.validation.validatable,
         ),
       ).addProperty(PropertySpec.builder("rawValue", raw, PUBLIC).build())
       .addFunction(
@@ -158,7 +159,7 @@ internal class SwiftNominalTypes(
           .addStatement("self.rawValue = validatedRawValue")
           .build(),
       ).addProperty(description())
-      .addFunction(SwiftModelValidation.instance(SwiftModelValidation.name(modelName(model))))
+      .addFunction(runtime.validation.instance(runtime.validation.name(modelName(model))))
       .addFunction(
         FunctionSpec
           .constructorBuilder()
@@ -167,7 +168,7 @@ internal class SwiftNominalTypes(
           .addParameter("_", "rawValue", raw)
           .throws(true)
           .addStatement("self.rawValue = rawValue")
-          .addStatement("try %T.validate(self, .response)", SwiftModelValidation.name(modelName(model)))
+          .addStatement("try %T.validate(self, .response)", runtime.validation.name(modelName(model)))
           .build(),
       ).addFunction(
         FunctionSpec
@@ -201,11 +202,11 @@ internal class SwiftNominalTypes(
         .throws(true)
         .addDoc("Selects a validated branch using the source union's matching rule.\n")
         .addParameter("_", "rawValue", raw)
-        .addStatement("var context = %T(collectsDiagnostics: true)", SwiftModelValidation.context)
+        .addStatement("var context = %T(collectsDiagnostics: true)", runtime.validation.context)
         .beginControlFlow(
           "guard",
           "%T.isValid(rawValue: rawValue, .response, context: &context) else",
-          SwiftModelValidation.name(name),
+          runtime.validation.name(name),
         ).addStatement("throw context.validationError")
         .endControlFlow("guard")
         .addCode(alternativeSelection(model))
@@ -213,8 +214,8 @@ internal class SwiftNominalTypes(
       .enumBuilder(name)
       .addModifiers(PUBLIC)
       .addDoc("Validated scalar union %L.\n", model.name)
-      .addSuperTypes(listOf(CODABLE, HASHABLE, SENDABLE, CUSTOM_STRING_CONVERTIBLE, SwiftModelValidation.validatable))
-      .addFunction(SwiftModelValidation.instance(SwiftModelValidation.name(name)))
+      .addSuperTypes(listOf(CODABLE, HASHABLE, SENDABLE, CUSTOM_STRING_CONVERTIBLE, runtime.validation.validatable))
+      .addFunction(runtime.validation.instance(runtime.validation.name(name)))
       .apply { cases.distinct().forEach { addEnumCase(it.name.swiftEnumCaseName, modelName(it)) } }
       .addProperty(
         PropertySpec
@@ -275,11 +276,11 @@ internal class SwiftNominalTypes(
       .throws(true)
       .addStatement("let container = try decoder.singleValueContainer()")
       .addStatement("let rawValue = try container.decode(%T.self)", raw)
-      .addStatement("var context = try %T.decodingValue(decoder)", SwiftModelValidation.context)
+      .addStatement("var context = try %T.decodingValue(decoder)", runtime.validation.context)
       .beginControlFlow(
         "guard",
         "%T.isValid(rawValue: rawValue, .response, context: &context) else",
-        SwiftModelValidation.name(modelName(model)),
+        runtime.validation.name(modelName(model)),
       ).addStatement("throw context.decodingError")
       .endControlFlow("guard")
       .apply {

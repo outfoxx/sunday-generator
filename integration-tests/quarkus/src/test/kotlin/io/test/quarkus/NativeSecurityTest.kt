@@ -18,7 +18,6 @@ package io.test.quarkus
 
 import io.quarkus.test.common.http.TestHTTPResource
 import io.quarkus.test.junit.QuarkusTest
-import io.smallrye.jwt.build.Jwt
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -29,8 +28,6 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.security.KeyFactory
-import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 import java.util.UUID
 
@@ -51,12 +48,12 @@ class NativeSecurityTest {
     val beforeDelegate = delegate.calls.get()
     assertEquals(401, request("allowed", "read").statusCode())
     assertEquals(401, request("allowed", "read", "invalid").statusCode())
-    assertEquals(403, request("allowed", "read", token("alice", "")).statusCode())
+    assertEquals(403, request("allowed", "read", testBearerToken("alice", "")).statusCode())
     assertEquals(beforeFga, relationships.checks.size)
     assertEquals(beforeDelegate, delegate.calls.get())
 
     val requestId = UUID.randomUUID().toString()
-    val response = request("allowed", "read", token("alice", "read"), requestId)
+    val response = request("allowed", "read", testBearerToken("alice", "read"), requestId)
     assertEquals(200, response.statusCode(), response.body())
     assertEquals("allowed:subject-alice:jwt", response.body())
     val relationship = relationships.checks.last()
@@ -71,10 +68,10 @@ class NativeSecurityTest {
     assertTrue(!bindings.authenticatedChecks.containsKey(requestId))
 
     val calls = delegate.calls.get()
-    assertEquals(403, request("denied", "read", token("alice", "read")).statusCode())
+    assertEquals(403, request("denied", "read", testBearerToken("alice", "read")).statusCode())
     assertEquals(calls, delegate.calls.get())
-    assertEquals(403, request("allowed", "write", token("alice", "read")).statusCode())
-    assertEquals(200, request("allowed", "write", token("alice", "write")).statusCode())
+    assertEquals(403, request("allowed", "write", testBearerToken("alice", "read")).statusCode())
+    assertEquals(200, request("allowed", "write", testBearerToken("alice", "write")).statusCode())
   }
 
   @Test
@@ -87,7 +84,7 @@ class NativeSecurityTest {
           id,
           user,
           client.sendAsync(
-            builder("allowed", "combined", token(user, "read"), id)
+            builder("allowed", "combined", testBearerToken(user, "read"), id)
               .header("X-Tenant-Key", "tenant-secret")
               .build(),
             HttpResponse.BodyHandlers.ofString(),
@@ -106,7 +103,7 @@ class NativeSecurityTest {
       assertTrue(relationships.checks.any { it.userId() == user })
     }
     val before = relationships.checks.size
-    assertEquals(401, request("allowed", "combined", token("alice", "read")).statusCode())
+    assertEquals(401, request("allowed", "combined", testBearerToken("alice", "read")).statusCode())
     assertEquals(before, relationships.checks.size)
   }
 
@@ -117,7 +114,7 @@ class NativeSecurityTest {
     val beforeFga = relationships.checks.size
     val response =
       client.send(
-        builder("allowed", "alternative", token("alice", "read"), id).header("X-Tenant-Key", failure).build(),
+        builder("allowed", "alternative", testBearerToken("alice", "read"), id).header("X-Tenant-Key", failure).build(),
         HttpResponse.BodyHandlers.ofString(),
       )
     assertEquals(200, response.statusCode(), response.body())
@@ -149,9 +146,9 @@ class NativeSecurityTest {
     val beforeFga = relationships.checks.size
     val beforeDelegate = delegate.calls.get()
     listOf(
-      "alternative" to token("alice", ""),
-      "combined" to token("alice", "read"),
-      "key-first" to token("alice", "read"),
+      "alternative" to testBearerToken("alice", ""),
+      "combined" to testBearerToken("alice", "read"),
+      "key-first" to testBearerToken("alice", "read"),
       "alternative" to null,
     ).forEach { (operation, jwt) ->
       val response =
@@ -172,10 +169,10 @@ class NativeSecurityTest {
     val beforeDelegate = delegate.calls.get()
     assertEquals(401, request("allowed", "alternative").statusCode())
     assertEquals(401, request("allowed", "alternative", "invalid").statusCode())
-    assertEquals(403, request("allowed", "alternative", token("alice", "")).statusCode())
+    assertEquals(403, request("allowed", "alternative", testBearerToken("alice", "")).statusCode())
     val ambiguous =
       client.send(
-        builder("allowed", "combined", token("alice", "read"), UUID.randomUUID().toString())
+        builder("allowed", "combined", testBearerToken("alice", "read"), UUID.randomUUID().toString())
           .header("X-Tenant-Key", "tenant-secret")
           .header("X-Tenant-Key", "another-secret")
           .build(),
@@ -187,7 +184,7 @@ class NativeSecurityTest {
 
     val fallback =
       client.send(
-        builder("allowed", "key-first", token("alice", "read"), UUID.randomUUID().toString())
+        builder("allowed", "key-first", testBearerToken("alice", "read"), UUID.randomUUID().toString())
           .header("X-Tenant-Key", "invalid")
           .build(),
         HttpResponse.BodyHandlers.ofString(),
@@ -198,13 +195,13 @@ class NativeSecurityTest {
   @Test
   fun `simple authentication skips permission evaluation and public security does not bypass FGA`() {
     val id = UUID.randomUUID().toString()
-    assertEquals(200, request("allowed", "simple", token("alice", ""), id).statusCode())
+    assertEquals(200, request("allowed", "simple", testBearerToken("alice", ""), id).statusCode())
     assertEquals(1, bindings.authentications.getValue("$id:jwt").get())
     assertTrue(!bindings.permissionReads.containsKey(id))
     // Quarkus also emits a success event for its empty HTTP-policy phase before this built-in gate.
     assertEquals(1, bindings.authenticatedChecks.getValue(id).get())
     assertEquals(403, request("allowed", "public").statusCode())
-    assertEquals(200, request("allowed", "public", token("alice", "")).statusCode())
+    assertEquals(200, request("allowed", "public", testBearerToken("alice", "")).statusCode())
     val before = relationships.checks.size
     assertEquals(200, request("allowed", "ignored").statusCode())
     assertEquals(before, relationships.checks.size)
@@ -242,26 +239,4 @@ class NativeSecurityTest {
     HttpRequest.newBuilder(baseUri.resolve("/documents/$document/$operation")).GET().header("X-Request-ID", id).apply {
       token?.let { header("Authorization", "Bearer $it") }
     }
-
-  private fun token(
-    user: String,
-    scopes: String,
-  ): String {
-    // This private key is a public test fixture and is never used outside these integration tests.
-    val pem =
-      javaClass
-        .getResource("/private-test-key.pem")!!
-        .readText()
-        .replace("-----BEGIN PRIVATE KEY-----", "")
-        .replace("-----END PRIVATE KEY-----", "")
-        .replace(Regex("\\s"), "")
-    val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)))
-    return Jwt
-      .issuer("https://issuer.test")
-      .subject("subject-$user")
-      .claim("preferred_username", user)
-      .claim("scope", scopes)
-      .groups(setOf("user"))
-      .sign(key)
-  }
 }

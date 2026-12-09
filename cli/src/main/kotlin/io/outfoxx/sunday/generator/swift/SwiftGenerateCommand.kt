@@ -16,6 +16,8 @@
 
 package io.outfoxx.sunday.generator.swift
 
+import com.github.ajalt.clikt.parameters.options.flag
+import com.github.ajalt.clikt.parameters.options.option
 import io.outfoxx.sunday.generator.CommonGenerateCommand
 import io.outfoxx.sunday.generator.flags
 import io.outfoxx.sunday.generator.grouped
@@ -27,6 +29,21 @@ abstract class SwiftGenerateCommand(
   name: String,
   help: String,
 ) : CommonGenerateCommand(name = name, help = help) {
+
+  val aggregateServices by option(
+    "-aggregate-services",
+    help = "Generate a root API for split services",
+  ).flag(default = false)
+
+  val aggregateServiceName by option(
+    "-aggregate-service-name",
+    help = "Name for the aggregate root API service",
+  )
+
+  val servicesFromTags by option(
+    "-services-from-tags",
+    help = "Use the first operation tag as the generated service when no x-sunday-service is present",
+  ).flag(default = false)
 
   val options by flags<SwiftTypeRegistry.Option> {
     AddGeneratedHeader to "Add generated header to generated files".default(true)

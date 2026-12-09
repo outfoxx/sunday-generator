@@ -48,6 +48,7 @@ internal object SwiftModelConstraints {
     }
 
   fun decode(
+    runtime: SwiftModelRuntime,
     fields: List<GeneratedModelProperties.Field>,
     patchable: Boolean,
     properties: GeneratedModelProperties,
@@ -67,7 +68,7 @@ internal object SwiftModelConstraints {
         if (needsNumericHelper) {
           // Limit the helper's name to validation, outside normal model type lookup and storage decoding.
           beginControlFlow("do", "")
-          add(SwiftNumericValidation.helper)
+          add(runtime.numericHelper)
         }
         fields.forEach { field ->
           val property = field.effective

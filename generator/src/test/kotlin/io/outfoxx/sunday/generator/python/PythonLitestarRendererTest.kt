@@ -40,6 +40,60 @@ import org.junit.jupiter.api.Test
 class PythonLitestarRendererTest : PythonTest() {
 
   @Test
+  fun `formatted date parameters validate the wire string before delegate conversion`(compiler: PythonCompiler) {
+    val service =
+      GeneratedService(
+        "Items",
+        operations =
+          listOf(
+            GeneratedOperation(
+              "lookup",
+              "GET",
+              "/items",
+              parameters =
+                listOf(
+                  GeneratedParameter(
+                    "day",
+                    GeneratedParameter.Location.QUERY,
+                    GeneratedTypeRef.scalar("string", format = "date"),
+                    defaultValue = "2026-12-08",
+                    validation = mapOf("pattern" to "^2026-"),
+                  ),
+                ),
+              responses = listOf(GeneratedResponse(status = 204)),
+            ),
+          ),
+      )
+    assertTrue(
+      compileModules(
+        compiler,
+        listOf(PythonModuleBuilder("api/__init__.py").build(), PythonLitestarRenderer("api").renderService(service)),
+        smokeCode =
+          """
+          from datetime import date
+          from litestar import Litestar
+          from litestar.testing import TestClient
+          from api.items_server import create_items_router
+
+          calls = []
+          class Delegate:
+              async def lookup(self, day):
+                  calls.append(day)
+
+          with TestClient(Litestar([create_items_router(Delegate())])) as client:
+              for suffix in ["", "?day=2026-12-09"]:
+                  response = client.get(f"/items{suffix}")
+                  assert response.status_code == 204, response.text
+              for day in ["2025-12-08", "2026-02-30"]:
+                  response = client.get("/items", params={"day": day})
+                  assert response.status_code == 400, response.text
+          assert calls == [date(2026, 12, 8), date(2026, 12, 9)], calls
+          """.trimIndent(),
+      ),
+    )
+  }
+
+  @Test
   fun `generates litestar server stub for first operation`(compiler: PythonCompiler) {
     val initModule = PythonModuleBuilder("turnpost_api/__init__.py").build()
     val modelsModule =

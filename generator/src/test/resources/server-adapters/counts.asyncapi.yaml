@@ -1,0 +1,23 @@
+asyncapi: 2.6.0
+info: {title: Craft Messages, version: '1.0'}
+x-sunday-apiId: craft
+servers:
+  feed: {url: http://localhost, protocol: http}
+channels:
+  /stock/counts:
+    x-sunday-service: counts
+    servers: [feed]
+    subscribe:
+      operationId: watchItemCounts
+      bindings: {http: {method: GET, bindingVersion: '0.3.0'}}
+      message:
+        name: ItemCount
+        contentType: application/json
+        payload: {$ref: '#/components/schemas/ItemCount'}
+components:
+  schemas:
+    ItemCount:
+      type: object
+      required: [count]
+      properties:
+        count: {type: integer}

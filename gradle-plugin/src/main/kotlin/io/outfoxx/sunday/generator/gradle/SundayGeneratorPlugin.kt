@@ -65,8 +65,6 @@ class SundayGeneratorPlugin : Plugin<Project> {
       }
     project.extensions.add("sundayGenerations", generationsContainer)
 
-    val sourceSets = project.extensions.getByType(SourceSetContainer::class.java)
-
     generationsContainer.configureEach { gen ->
 
       val rootsIndex = project.layout.buildDirectory.file("generated/sunday/roots/${gen.name}.txt")
@@ -179,6 +177,8 @@ class SundayGeneratorPlugin : Plugin<Project> {
 
       allTask.configure { it.dependsOn(genTask) }
 
+      if (gen.framework.orNull == TargetFramework.Hummingbird) return@configureEach
+      val sourceSets = project.extensions.findByType(SourceSetContainer::class.java) ?: return@configureEach
       val sourceSetName = gen.targetSourceSet.get()
       sourceSets.getByName(sourceSetName).java.srcDir(genTask)
       val mergedResources = project.layout.buildDirectory.dir("generated/resources/sunday/$sourceSetName")

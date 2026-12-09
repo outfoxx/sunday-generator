@@ -19,4 +19,7 @@ package io.outfoxx.sunday.generator.gradle
 enum class TargetFramework {
   JAXRS,
   Sunday,
+
+  /** Swift server using the SundayHummingbird runtime. */
+  Hummingbird,
 }

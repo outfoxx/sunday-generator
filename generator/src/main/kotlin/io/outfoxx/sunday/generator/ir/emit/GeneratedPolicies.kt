@@ -39,11 +39,12 @@ val GeneratedPolicyValues.hasStatusPredicates: Boolean
 fun List<GeneratedService>.requireNoUnsupportedPolicies(
   context: GenerationContext,
   target: String,
+  unsupported: (GeneratedPolicyValues) -> Boolean = GeneratedPolicyValues::hasEnabledPolicies,
 ) {
   for (service in this) {
     for (operation in service.operations) {
       val policy = operation.policy?.resolve(context) { base, override -> base.merge(override) }
-      if (policy?.hasEnabledPolicies == true) {
+      if (policy != null && unsupported(policy)) {
         genError(
           "Operation '${operation.id}' selects fault-tolerance policies unsupported by $target; " +
             "choose a profile without these policies or generate a Quarkus JAX-RS target",

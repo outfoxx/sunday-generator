@@ -27,4 +27,6 @@ data class GeneratedResponse(
   val headers: List<GeneratedParameter> = listOf(),
   val examples: List<GeneratedExample> = listOf(),
   val documentation: GeneratedDocumentation? = null,
+  /** Selects streaming delivery for a response independently of request-body streaming. */
+  val streaming: GeneratedModeFlag? = null,
 )

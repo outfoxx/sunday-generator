@@ -21,17 +21,18 @@ import io.outfoxx.sunday.generator.ir.GeneratedOperation
 import io.outfoxx.sunday.generator.ir.GeneratedParameter
 import io.outfoxx.sunday.generator.ir.GeneratedService
 import io.outfoxx.sunday.generator.ir.GeneratedTypeRef
+import io.outfoxx.sunday.generator.ir.allowsHttpSubscriptions
 
 internal fun GeneratedApi.pythonHttpServices(): List<GeneratedService> =
   services.mapNotNull { service ->
     service
-      .copy(operations = service.operations.filter { operation -> operation.isPythonHttpOperation() })
+      .copy(operations = service.operations.filter { operation -> operation.isPythonHttpOperation(service) })
       .takeIf { filtered -> filtered.operations.isNotEmpty() }
   }
 
-private fun GeneratedOperation.isPythonHttpOperation(): Boolean =
+private fun GeneratedOperation.isPythonHttpOperation(service: GeneratedService): Boolean =
   method.uppercase() !in asyncApiOperationMethods ||
-    (path.startsWith("/") && !hasNonHttpProtocolBinding())
+    (path.startsWith("/") && !hasNonHttpProtocolBinding() && service.allowsHttpSubscriptions())
 
 private fun GeneratedOperation.hasNonHttpProtocolBinding(): Boolean =
   protocol

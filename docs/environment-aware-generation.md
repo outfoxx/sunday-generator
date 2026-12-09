@@ -170,6 +170,131 @@ Quarkus emits native SmallRye annotations on concrete resource boundaries and se
 Delegates do not repeat server enforcement. `skipOn` uses SmallRye's native behavior: matching outcomes
 count as successes in the circuit breaker's rolling window.
 
+### Swift Hummingbird server timeout
+
+A server timeout applies to one delegate invocation after authorization, parameter
+binding and body validation. For example, `x-sunday-policy: {server: {timeout: PT0.25S}}`
+gives the delegate 250 milliseconds. The generator honors the selected profile,
+retains nanosecond precision and omits the deadline when the resolved timeout is
+`false`. A zero duration expires before delegation.
+
+On expiry, Sunday cancels the delegate and waits for its child task to finish
+before returning HTTP 504 with an `application/problem+json` body. A delegate
+that ignores cancellation can delay the response. Caller cancellation propagates
+separately. For SSE, the deadline covers obtaining the stream from the delegate.
+An established stream continues under its own cancellation lifecycle.
+
+### Swift Hummingbird server retries
+
+`server.retry` repeats a delegate that throws a matching error. For example:
+
+```yaml
+x-sunday-policy:
+  server:
+    timeout: PT1S
+    retry:
+      maxRetries: 2
+      delay: PT0.05S
+      jitter: PT0.01S
+      maxDuration: PT5S
+      retryOn: [{problem: order-busy}]
+      abortOn: [{problem: MissingOrderProblem}]
+```
+
+Two retries allow three sequential delegate calls. Each gets a fresh timeout.
+Authorization, binding and body validation run once. SSE retries cover acquiring
+the stream. An error after streaming starts ends that stream. Apply retries to
+mutating operations only when the delegate can safely repeat their side effects.
+
+Defaults are three retries, zero base delay, 200 ms jitter and a three-minute
+retry budget. Jitter adds a uniformly sampled offset within ±`jitter` to the
+delay, with a floor of zero. A `maxRetries` of -1 removes the count limit.
+A `maxDuration` of zero removes the time limit. The elapsed budget controls
+admission to subsequent attempts. An attempt already running keeps its own
+timeout. On exhaustion the route handles the last delegate error normally.
+
+`abortOn` takes precedence over `retryOn`. An omitted `retryOn` matches all
+delegate errors except cancellation. An explicitly empty list matches none.
+Problem selectors accept generated Sunday Problem names and concrete Problem
+schemas declared on the operation. The MicroProfile `org.eclipse.microprofile.faulttolerance.exceptions.TimeoutException`
+selector maps to `SundayTimeout.Expired`. The SmallRye rate-limit exception maps to `SundayRateLimit.Rejected`, and the MicroProfile
+open-circuit exception maps to `SundayCircuitBreaker.Open`. Other JVM exception names and HTTP
+status selectors produce a generation error. Returned responses, including
+typed error responses, complete the delegate call successfully.
+
+### Swift Hummingbird server rate limits
+
+A server rate limit shares capacity across requests to the same operation. For example,
+this policy allows up to 20 attempts in a rolling second and requires 10 ms between
+attempts. Authorization and input binding run before admission. Each retry needs a new
+admission, and the per-attempt timeout starts once admitted.
+
+```yaml
+x-sunday-policy:
+  server:
+    rateLimit: {value: 20, window: PT1S, minSpacing: PT0.01S, type: ROLLING}
+```
+
+The resolved policy requires a positive integer `value`. The defaults are a one-second
+window, zero minimum spacing, and `FIXED`. Fixed windows reset on boundaries measured
+from store initialization. Rolling windows account for the most recent attempts. Both
+count rejected attempts. A `SMOOTH` bucket starts with one permit and refills up to
+`value` at a uniform rate. It consumes a permit only on admission. Every attempt updates
+minimum spacing. A denial returns HTTP 429 Problem Details and a `Retry-After` delay
+rounded up to whole seconds. Concurrent arrivals may change the next admission time.
+
+Generated service and aggregate registration accept `rateLimitStore:`. The default
+`SundayMemoryRateLimitStore` owns process-local state. To share a quota across replicas,
+inject a `SundayRateLimitStore` backed by a shared service. Its async `acquire(for:policy:)`
+receives the API identity, HTTP method, route template, and resolved settings. Use a
+deployment-specific namespace and one atomic backend operation to check and update
+capacity and spacing with the backend's clock. Return `.allowed` or
+`.denied(retryAfter:)`, or throw on backend failure. A store failure surfaces as HTTP
+503 and prevents that attempt from reaching the delegate. The retry selector
+`io.smallrye.faulttolerance.api.RateLimitException` matches an admission denial.
+
+### Swift Hummingbird server circuit breakers
+
+```yaml
+x-sunday-policy:
+  server:
+    circuitBreaker:
+      requestVolumeThreshold: 4
+      failureRatio: 0.75
+      delay: PT5S
+      successThreshold: 2
+      failOn: [{problem: order-busy}]
+      skipOn: [{problem: MissingOrderProblem}]
+```
+
+With these settings, three failed completions in the most recent four open
+the circuit. The triggering call keeps its original result. Subsequent calls
+receive HTTP 503 with an `application/problem+json` body. After five seconds
+the breaker admits up to two probes. Two successes close it and clear its
+history. A failed probe restarts the open delay. Defaults are a 20-call
+window, a 0.5 failure ratio, a five-second delay, and one successful probe.
+
+Normal returns count as successes. Thrown errors count as failures by default.
+`skipOn` takes precedence over `failOn`; a skipped or unmatched error still
+propagates and occupies a successful slot. Swift caller cancellation releases
+an outstanding probe and contributes no failure. Breaker selectors use the
+same generated Problem types and mapped exceptions as retry. An open circuit
+is selectable as `org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException`.
+
+The generated route applies retry, breaker, rate limit, timeout, then delegate.
+Each retry gets its own breaker admission. Open calls consume no rate-limit
+capacity. A streaming operation records the result of acquiring its stream.
+The 503 reports the result of this server attempt. A caller with a client-side
+breaker classifies the response under its own policy and uses its own open delay.
+The server does not instruct clients to open their breakers.
+
+Registration accepts `circuitBreakerStore:` and defaults to
+`SundayMemoryCircuitBreakerStore`. Replicas can share state through an
+application-supplied `SundayCircuitBreakerStore`. Its admission and completion
+operations use the API identity, HTTP method and path template as their key.
+The store owns the open deadline and probe reservations. Late completions
+from an earlier state generation cannot change the current state.
+
 ### HTTP status selectors for Quarkus clients
 
 `retryOn`, `abortOn`, `failOn`, and `skipOn` accept mixed lists:

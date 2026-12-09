@@ -6,9 +6,9 @@ from litestar.exceptions import NotAuthorizedException, ValidationException
 from litestar.handlers import BaseRouteHandler
 from litestar.params import FromPath
 from litestar.response import Response
-from pydantic import TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 from sunday.litestar import ServerResponse as _SundayServerResponse
-from typing import Any, Protocol, cast
+from typing import Annotated, Any, Protocol, cast
 
 __all__ = ["UsersService", "create_users_router"]
 
@@ -23,7 +23,7 @@ def _decode_request_parameter[T](adapter: TypeAdapter[T], value: object) -> T:
         ) from error
 
 
-_get_user_user_id_adapter: TypeAdapter[str] = TypeAdapter(str)
+_get_user_user_id_adapter: TypeAdapter[str] = TypeAdapter(Annotated[str, Field(min_length=2)])
 
 
 class UsersService(Protocol):
@@ -52,7 +52,7 @@ def create_users_router(service: UsersService) -> Router:
     Configure Litestar with SundayPlugin() for alias-aware models and RFC problem responses.
     """
 
-    @get("/users/{user_id:str}", status_code=200, guards=[_require_authenticated])
+    @get("/users/{user_id:str}", status_code=200, media_type="text/plain", guards=[_require_authenticated])
     async def get_user(
         user_id: FromPath[str],
     ) -> str | Response[str]:
@@ -66,7 +66,7 @@ def create_users_router(service: UsersService) -> Router:
             )
         return result
 
-    @post("/users", status_code=201, opt={"exclude_from_auth": True})
+    @post("/users", status_code=201, media_type="text/plain", opt={"exclude_from_auth": True})
     async def create_user() -> str | Response[str]:
         result = await service.create_user()
         if isinstance(result, _SundayServerResponse):
@@ -76,7 +76,7 @@ def create_users_router(service: UsersService) -> Router:
             )
         return result
 
-    @get("/users/optional", status_code=200, opt={"exclude_from_auth": True})
+    @get("/users/optional", status_code=200, media_type="text/plain", opt={"exclude_from_auth": True})
     async def optional_user() -> str | Response[str]:
         result = await service.optional_user()
         if isinstance(result, _SundayServerResponse):
@@ -86,7 +86,7 @@ def create_users_router(service: UsersService) -> Router:
             )
         return result
 
-    @get("/users/mixed", status_code=200, opt={"exclude_from_auth": True})
+    @get("/users/mixed", status_code=200, media_type="text/plain", opt={"exclude_from_auth": True})
     async def mixed_user() -> str | Response[str]:
         result = await service.mixed_user()
         if isinstance(result, _SundayServerResponse):

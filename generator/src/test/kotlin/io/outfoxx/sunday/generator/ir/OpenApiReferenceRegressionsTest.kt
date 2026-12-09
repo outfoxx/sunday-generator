@@ -100,7 +100,7 @@ class OpenApiReferenceRegressionsTest {
         required: [id]
         properties:
           id: {minLength: 4, maxLength: 8}
-      Count: {type: number, minimum: 0, maximum: 10}
+      Count: {type: number, minimum: 0, maximum: 10, multipleOf: 0.25}
       SmallCount:
         ${'$'}ref: '#/components/schemas/Count'
         type: integer
@@ -129,7 +129,7 @@ class OpenApiReferenceRegressionsTest {
     val count = result.models.single { it.name == "SmallCount" }
     assertEquals(GeneratedModel.Kind.SCALAR_ALIAS, count.kind)
     assertEquals("integer", count.aliases.single().name)
-    assertEquals(mapOf("minimum" to "3", "maximum" to "8"), count.validation)
+    assertEquals(mapOf("minimum" to "3", "maximum" to "8", "multipleOf" to "0.25"), count.validation)
   }
 
   @Test

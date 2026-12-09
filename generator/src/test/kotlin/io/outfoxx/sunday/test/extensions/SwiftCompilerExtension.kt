@@ -17,11 +17,16 @@
 package io.outfoxx.sunday.test.extensions
 
 import io.outfoxx.sunday.generator.swift.tools.SwiftCompiler
+import io.outfoxx.sunday.generator.swift.tools.SwiftCompilerProfile
 import org.junit.jupiter.api.extension.ExtensionContext
 import org.junit.jupiter.api.extension.ParameterContext
 import org.junit.jupiter.api.extension.ParameterResolver
 import java.nio.file.Files
 import java.nio.file.Path
+
+/** Uses the real server runtime and Hummingbird dependencies for this test class. */
+@Target(AnnotationTarget.CLASS)
+annotation class RequiresHummingbird
 
 class SwiftCompilerExtension : ParameterResolver {
 
@@ -37,13 +42,20 @@ class SwiftCompilerExtension : ParameterResolver {
 
     val store = extensionContext.root.getStore(ExtensionContext.Namespace.GLOBAL)
 
-    val workDir =
+    val profile =
+      if (extensionContext.requiredTestClass.isAnnotationPresent(RequiresHummingbird::class.java)) {
+        SwiftCompilerProfile.HUMMINGBIRD
+      } else {
+        SwiftCompilerProfile.CLIENT
+      }
+    val baseDir =
       System.getProperty("sunday.validation.swift.workspace")?.let(Path::of)
         ?: store.getOrComputeIfAbsent(TempDir::class.java).path.resolve("swift")
+    val workDir = if (profile == SwiftCompilerProfile.HUMMINGBIRD) baseDir.resolve("hummingbird-consumer") else baseDir
     Files.createDirectories(workDir)
 
-    return store.getOrComputeIfAbsent(SwiftCompiler::class.java) {
-      SwiftCompiler.create(workDir)
+    return store.getOrComputeIfAbsent(profile) {
+      SwiftCompiler.create(workDir, profile)
     }
   }
 }

@@ -16,9 +16,11 @@
 
 package io.test.quarkus
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import io.quarkus.test.common.http.TestHTTPResource
 import io.quarkus.test.junit.QuarkusTest
 import jakarta.inject.Inject
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -35,6 +37,39 @@ class ResourceAdapterTest {
 
   @Inject
   lateinit var ramlAccess: RamlAccess
+
+  @Inject
+  lateinit var users: Users
+
+  @Inject
+  lateinit var mapper: ObjectMapper
+
+  @Test
+  fun `generated users routes implement the shared HTTP cases`() {
+    val cases = requireNotNull(javaClass.getResourceAsStream("/users-http.json")).use(mapper::readTree)
+    val client = HttpClient.newHttpClient()
+    for (case in cases) {
+      val request =
+        HttpRequest
+          .newBuilder(baseUri.resolve(case.required("path").asText()))
+          .method(case.required("method").asText(), HttpRequest.BodyPublishers.noBody())
+          .header("Accept", "text/plain")
+      if (case.required("authenticated").asBoolean()) {
+        request.header("Authorization", "Bearer ${testBearerToken("Renée")}")
+      }
+      val before = users.calls.get()
+      val response = client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray())
+      assertEquals(case.required("status").asInt(), response.statusCode(), case.toString())
+      assertEquals(case.required("delegateCalls").asInt(), users.calls.get() - before, case.toString())
+      case["mediaType"]?.let { expected ->
+        val contentType = response.headers().firstValue("Content-Type").orElseThrow()
+        assertEquals(expected.asText(), contentType.substringBefore(';').trim().lowercase())
+      }
+      case["body"]?.let { expected ->
+        assertArrayEquals(expected.asText().toByteArray(Charsets.UTF_8), response.body())
+      }
+    }
+  }
 
   @Test
   fun `RAML anonymous alternatives and protected overrides enforce the contract`() {
@@ -71,8 +106,6 @@ class ResourceAdapterTest {
         .orElseThrow()
         .endsWith("/users"),
     )
-    assertEquals(200, request("/users/optional").statusCode())
-    assertEquals(200, request("/users/mixed").statusCode())
     assertEquals(204, request("/health").statusCode())
   }
 

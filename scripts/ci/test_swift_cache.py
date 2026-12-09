@@ -29,6 +29,16 @@ class SwiftCacheTest(unittest.TestCase):
             self.assertTrue((self.root / name).exists(), name)
         swift_cache.clean_generated(self.root)
 
+    def test_clean_uses_the_same_workspaces_as_prepare_for_each_profile(self):
+        profiles = ["--workspace", str(self.root), "--profiles", "hummingbird", "local"]
+        with patch("sys.argv", ["swift_cache.py", "prepare", *profiles]), patch.object(swift_cache, "prepare") as prepare:
+            swift_cache.main()
+        with patch("sys.argv", ["swift_cache.py", "clean", *profiles]), patch.object(swift_cache, "clean_generated") as clean:
+            swift_cache.main()
+        expected = [self.root.resolve(), self.root.resolve() / "hummingbird-consumer"]
+        self.assertEqual([call.args[0] for call in prepare.call_args_list], expected)
+        self.assertEqual([call.args[0] for call in clean.call_args_list], expected)
+
     def test_failed_preparation_cannot_leave_a_success_marker(self):
         with patch.object(swift_cache, "identity", return_value={"version": 1}), \
                 patch.object(swift_cache.subprocess, "run", side_effect=RuntimeError("compile failed")), \

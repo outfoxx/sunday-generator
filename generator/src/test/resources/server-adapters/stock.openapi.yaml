@@ -1,0 +1,21 @@
+openapi: 3.1.0
+info: {title: Craft Stock, version: '1.0'}
+x-sunday-apiId: craft
+paths:
+  /stock:
+    x-sunday-service: stock
+    get:
+      operationId: getStock
+      x-sunday-policy:
+        profiles:
+          resilience:
+            server: {circuitBreaker: {}, rateLimit: {value: 2, type: SMOOTH, minSpacing: PT0.05S}}
+      responses:
+        '200':
+          description: Stock count
+          content:
+            application/json: {schema: {type: integer}}
+        '204':
+          description: Empty stock
+          headers:
+            X-Stock-Version: {required: true, schema: {type: integer}}

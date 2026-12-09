@@ -33,7 +33,6 @@ import io.outfoxx.sunday.generator.ir.emit.GeneratedNominalTypes
 import io.outfoxx.sunday.generator.ir.emit.discriminatorFallbackOrNull
 import io.outfoxx.sunday.generator.ir.emit.externalDiscriminatorFallbackOrNull
 import java.math.BigDecimal
-import java.math.BigInteger
 
 private val pythonEnumMemberIdentifierRegex = Regex("[A-Za-z_][A-Za-z0-9_]*")
 private const val FALLBACK_TAG = "__unknown__"
@@ -116,7 +115,7 @@ class PythonModelRenderer(
           PythonSymbol("typing", "Annotated"),
           PythonSymbol("pydantic", "StringConstraints"),
           PythonCodeBlock.join(
-            constraints.renderFieldConstraints("enum string", GeneratedTypeRef.scalar("string")).map {
+            modelProperties.renderFieldConstraints(constraints, "enum string", GeneratedTypeRef.scalar("string")).map {
               PythonCodeBlock.of("            %C,", it)
             },
             "\n",
@@ -312,7 +311,7 @@ class PythonModelRenderer(
         val declaration = type.renderCustomWireType(declarations, "_CustomWire${customValidators.size}")
         // Usage constraints apply only at the root, not to recursive references to the declaration.
         val wireType =
-          renderValidatedType(
+          modelProperties.renderValidatedType(
             declaration,
             validation.filter { (key, value) ->
               val companion =
@@ -397,7 +396,7 @@ class PythonModelRenderer(
       }
     val validated =
       if (model != null && wire.kind != GeneratedTypeRef.Kind.NAMED) {
-        renderValidatedType(base, model.validation, "model '${model.name}'", wire)
+        modelProperties.renderValidatedType(base, model.validation, "model '${model.name}'", wire)
       } else {
         base
       }
@@ -637,7 +636,7 @@ class PythonModelRenderer(
   private fun GeneratedModel.renderNominalScalar(): PythonCodeBlock {
     val scalar = nominalTypes.scalar(this)
     val base = scalar.type.renderPythonType(nullable = false)
-    val validated = renderValidatedType(base, scalar.property.validation, "model '$name'", scalar.type)
+    val validated = modelProperties.renderValidatedType(base, scalar.property.validation, "model '$name'", scalar.type)
     val boolean = scalar.type.name == "boolean"
     val checks =
       scalar.patterns.filterNot { it == scalar.property.validation["pattern"] }.map {
@@ -808,7 +807,7 @@ class PythonModelRenderer(
     PythonCodeBlock.of(
       "type %L = %C",
       name.pythonTypeName,
-      renderValidatedType(
+      modelProperties.renderValidatedType(
         aliases.firstOrNull()?.renderPythonType(nullable = false)
           ?: GeneratedTypeRef.scalar("any").renderPythonType(),
         validation,
@@ -828,7 +827,7 @@ class PythonModelRenderer(
     return PythonCodeBlock.of(
       "type %L = %C",
       name.pythonTypeName,
-      renderValidatedType(
+      modelProperties.renderValidatedType(
         collectionType,
         validation,
         "model '$name'",
@@ -846,28 +845,13 @@ class PythonModelRenderer(
     return PythonCodeBlock.of(
       "type %L = %C",
       name.pythonTypeName,
-      renderValidatedType(mapType, validation, "model '$name'", GeneratedTypeRef(GeneratedTypeRef.Kind.MAP, "map")),
+      modelProperties.renderValidatedType(
+        mapType,
+        validation,
+        "model '$name'",
+        GeneratedTypeRef(GeneratedTypeRef.Kind.MAP, "map"),
+      ),
     )
-  }
-
-  private fun renderValidatedType(
-    baseType: PythonCodeBlock,
-    validation: Map<String, String>,
-    context: String,
-    type: GeneratedTypeRef,
-  ): PythonCodeBlock {
-    val constraints = validation.renderFieldConstraints(context, type)
-    return if (constraints.isEmpty()) {
-      baseType
-    } else {
-      PythonCodeBlock.of(
-        "%T[%C, %T(%C)]",
-        PythonSymbol("typing", "Annotated"),
-        baseType,
-        PythonSymbol("pydantic", "Field"),
-        PythonCodeBlock.join(constraints, separator = ", "),
-      )
-    }
   }
 
   private fun GeneratedModel.renderNonNullableOptionalValidator(): PythonCodeBlock? {
@@ -958,7 +942,7 @@ class PythonModelRenderer(
     statements += PythonCodeBlock.of("            original_value = data[key]")
     patterns.forEach { patternProperty ->
       val validatedType =
-        renderValidatedType(
+        modelProperties.renderValidatedType(
           patternProperty.type.renderPatternValueType(),
           patternProperty.validation,
           "pattern property '${patternProperty.pattern}' on model '$name'",
@@ -998,7 +982,7 @@ class PythonModelRenderer(
       additional.forEach { declaration ->
         val additionalType = requireNotNull(declaration.type)
         val validatedType =
-          renderValidatedType(
+          modelProperties.renderValidatedType(
             declaration.allowedValues?.let { values ->
               PythonCodeBlock.of(
                 "%T[%C]",
@@ -1884,7 +1868,8 @@ class PythonModelRenderer(
     }
     val enumConstraints = enumStringConstraints()
     fieldArguments +=
-      (if (customModel != null) emptyMap() else validation - enumConstraints.keys).renderFieldConstraints(
+      modelProperties.renderFieldConstraints(
+        if (customModel != null) emptyMap() else validation - enumConstraints.keys,
         "property '${model.name}.$name'",
         type,
         requiresUniqueListValidation(),
@@ -2045,85 +2030,6 @@ class PythonModelRenderer(
     }
   }
 
-  private fun Map<String, String>.renderFieldConstraints(
-    context: String,
-    type: GeneratedTypeRef,
-    validatesUniqueList: Boolean = false,
-  ): List<PythonCodeBlock> =
-    entries.sortedBy { entry -> entry.key }.mapNotNull { (name, value) ->
-      when (name) {
-        "minimum" ->
-          PythonCodeBlock.of(
-            if (this["exclusiveMinimum"] == "true") "gt=%L" else "ge=%L",
-            value.pythonNumberLiteral("constraint '$name' on $context"),
-          )
-        "maximum" ->
-          PythonCodeBlock.of(
-            if (this["exclusiveMaximum"] == "true") "lt=%L" else "le=%L",
-            value.pythonNumberLiteral("constraint '$name' on $context"),
-          )
-        "exclusiveMinimum" ->
-          value.renderExclusiveConstraint("gt", "minimum", name, context, this)
-        "exclusiveMaximum" ->
-          value.renderExclusiveConstraint("lt", "maximum", name, context, this)
-        "multipleOf" ->
-          PythonCodeBlock.of(
-            "multiple_of=%L",
-            value.pythonPositiveNumberLiteral("constraint '$name' on $context"),
-          )
-        "minLength", "minItems", "minProperties" ->
-          PythonCodeBlock.of(
-            "min_length=%L",
-            value.pythonNonNegativeIntegerLiteral("constraint '$name' on $context"),
-          )
-        "maxLength", "maxItems", "maxProperties" ->
-          PythonCodeBlock.of(
-            "max_length=%L",
-            value.pythonNonNegativeIntegerLiteral("constraint '$name' on $context"),
-          )
-        "pattern" -> PythonCodeBlock.of("pattern=%S", value)
-        "uniqueItems" -> {
-          when (value) {
-            "true" ->
-              if (!validatesUniqueList &&
-                modelProperties.declarationType(type).let {
-                  it.kind == GeneratedTypeRef.Kind.ARRAY &&
-                    it.collection?.name != "SET"
-                }
-              ) {
-                genError("Python $context requires uniqueItems but is not represented as a set")
-              }
-            "false" -> Unit
-            else -> genError("Invalid boolean constraint 'uniqueItems' value '$value' on $context")
-          }
-          null
-        }
-        else -> genError("Unsupported Python validation '$name' on $context")
-      }
-    }
-
-  private fun String.renderExclusiveConstraint(
-    pythonName: String,
-    boundName: String,
-    constraintName: String,
-    context: String,
-    constraints: Map<String, String>,
-  ): PythonCodeBlock? =
-    when (this) {
-      "true" -> {
-        if (boundName !in constraints) {
-          genError("Python $context requires '$boundName' when '$constraintName' is true")
-        }
-        null
-      }
-      "false" -> null
-      else ->
-        PythonCodeBlock.of(
-          "$pythonName=%L",
-          pythonNumberLiteral("constraint '$constraintName' on $context"),
-        )
-    }
-
   private fun String.pythonIntegerDefault(context: String): String =
     try {
       BigDecimal(this).toBigIntegerExact().toString()
@@ -2131,38 +2037,6 @@ class PythonModelRenderer(
       genError("Invalid integer $context: '$this'")
     } catch (_: ArithmeticException) {
       genError("Invalid integer $context: '$this'")
-    }
-
-  private fun String.pythonNonNegativeIntegerLiteral(context: String): String {
-    val parsed = parsePythonInteger(context)
-    if (parsed.signum() < 0) {
-      genError("Invalid negative integer $context: '$this'")
-    }
-    return parsed.toString()
-  }
-
-  private fun String.pythonNumberLiteral(context: String): String = parsePythonNumber(context).toString()
-
-  private fun String.pythonPositiveNumberLiteral(context: String): String {
-    val parsed = parsePythonNumber(context)
-    if (parsed.signum() <= 0) {
-      genError("Invalid non-positive number $context: '$this'")
-    }
-    return parsed.toString()
-  }
-
-  private fun String.parsePythonInteger(context: String): BigInteger =
-    try {
-      BigInteger(this)
-    } catch (_: NumberFormatException) {
-      genError("Invalid integer $context: '$this'")
-    }
-
-  private fun String.parsePythonNumber(context: String): BigDecimal =
-    try {
-      BigDecimal(this)
-    } catch (_: NumberFormatException) {
-      genError("Invalid number $context: '$this'")
     }
 
   private fun Any?.renderPythonValue(): PythonCodeBlock? =

@@ -22,6 +22,7 @@ import io.outfoxx.sunday.generator.kotlin.KotlinJAXRSGenerateCommand
 import io.outfoxx.sunday.generator.kotlin.KotlinSundayGenerateCommand
 import io.outfoxx.sunday.generator.python.PythonLitestarGenerateCommand
 import io.outfoxx.sunday.generator.python.PythonSundayGenerateCommand
+import io.outfoxx.sunday.generator.swift.SwiftHummingbirdGenerateCommand
 import io.outfoxx.sunday.generator.swift.SwiftSundayGenerateCommand
 import io.outfoxx.sunday.generator.typescript.TypeScriptSundayGenerateCommand
 
@@ -29,7 +30,7 @@ fun sundayCommand() =
   GenerateCommand()
     .subcommands(IrCommand())
     .subcommands(KotlinJAXRSGenerateCommand(), KotlinSundayGenerateCommand())
-    .subcommands(SwiftSundayGenerateCommand())
+    .subcommands(SwiftSundayGenerateCommand(), SwiftHummingbirdGenerateCommand())
     .subcommands(TypeScriptSundayGenerateCommand())
     .subcommands(PythonSundayGenerateCommand(), PythonLitestarGenerateCommand())
     .versionOption()

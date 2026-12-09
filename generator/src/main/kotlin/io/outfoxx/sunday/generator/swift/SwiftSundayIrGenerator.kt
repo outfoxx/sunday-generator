@@ -39,6 +39,7 @@ import io.outfoxx.sunday.generator.ir.GeneratedService
 import io.outfoxx.sunday.generator.ir.GeneratedSourceSpec
 import io.outfoxx.sunday.generator.ir.GeneratedStreaming
 import io.outfoxx.sunday.generator.ir.GeneratedTypeRef
+import io.outfoxx.sunday.generator.ir.allowsHttpSubscriptions
 import io.outfoxx.sunday.generator.ir.allowsUnknown
 import io.outfoxx.sunday.generator.ir.emit.GeneratedApiIndex
 import io.outfoxx.sunday.generator.ir.emit.GeneratedDiscriminatorFallback
@@ -89,13 +90,11 @@ import io.outfoxx.sunday.generator.swift.utils.CUSTOM_STRING_CONVERTIBLE
 import io.outfoxx.sunday.generator.swift.utils.DATE
 import io.outfoxx.sunday.generator.swift.utils.DECODER
 import io.outfoxx.sunday.generator.swift.utils.DECODING_ERROR
-import io.outfoxx.sunday.generator.swift.utils.DESCRIPTION_BUILDER
 import io.outfoxx.sunday.generator.swift.utils.EMPTY
 import io.outfoxx.sunday.generator.swift.utils.ENCODER
 import io.outfoxx.sunday.generator.swift.utils.EQUATABLE
 import io.outfoxx.sunday.generator.swift.utils.ERROR
 import io.outfoxx.sunday.generator.swift.utils.EVENT_SOURCE
-import io.outfoxx.sunday.generator.swift.utils.GENERIC_PROBLEM
 import io.outfoxx.sunday.generator.swift.utils.HASHABLE
 import io.outfoxx.sunday.generator.swift.utils.IDENTIFIABLE
 import io.outfoxx.sunday.generator.swift.utils.MEDIA_TYPE_ARRAY
@@ -104,9 +103,7 @@ import io.outfoxx.sunday.generator.swift.utils.NILIFY_SPEC
 import io.outfoxx.sunday.generator.swift.utils.OPERATION
 import io.outfoxx.sunday.generator.swift.utils.OPERATION_SPEC
 import io.outfoxx.sunday.generator.swift.utils.PARAMETER_VALUES
-import io.outfoxx.sunday.generator.swift.utils.PROBLEM
 import io.outfoxx.sunday.generator.swift.utils.PROBLEM_REGISTRATION
-import io.outfoxx.sunday.generator.swift.utils.QUALIFIED_PROBLEM
 import io.outfoxx.sunday.generator.swift.utils.SENDABLE
 import io.outfoxx.sunday.generator.swift.utils.STREAMING_BODY
 import io.outfoxx.sunday.generator.swift.utils.STREAMING_OPERATION
@@ -114,11 +111,10 @@ import io.outfoxx.sunday.generator.swift.utils.SUNDAY_MODULE
 import io.outfoxx.sunday.generator.swift.utils.SwiftCodingHelpers
 import io.outfoxx.sunday.generator.swift.utils.SwiftModelConstraints
 import io.outfoxx.sunday.generator.swift.utils.SwiftModelDefaults
-import io.outfoxx.sunday.generator.swift.utils.SwiftModelValidation
+import io.outfoxx.sunday.generator.swift.utils.SwiftModelRuntime
 import io.outfoxx.sunday.generator.swift.utils.SwiftNominalTypes
 import io.outfoxx.sunday.generator.swift.utils.SwiftPatchHelpers
 import io.outfoxx.sunday.generator.swift.utils.SwiftValidationViews
-import io.outfoxx.sunday.generator.swift.utils.SwiftValueConstraints
 import io.outfoxx.sunday.generator.swift.utils.TRANSPORT
 import io.outfoxx.sunday.generator.swift.utils.TRANSPORT_REQUEST
 import io.outfoxx.sunday.generator.swift.utils.TRANSPORT_RESPONSE
@@ -172,18 +168,31 @@ import io.outfoxx.swiftpoet.parameterizedBy
 import io.outfoxx.swiftpoet.tag
 
 /**
- * Swift/Sunday service generator that renders service declarations from Sunday IR.
+ * Generates shared Swift models and the selected client or server services from Sunday IR.
  */
 class SwiftSundayIrGenerator(
   sourceApi: GeneratedApi,
   private val typeRegistry: SwiftTypeOutputRegistry,
   private val options: SwiftSundayOptions,
+  private val mode: GenerationMode,
 ) {
+  /** Creates the Swift/Sunday client generator. */
+  constructor(
+    sourceApi: GeneratedApi,
+    typeRegistry: SwiftTypeOutputRegistry,
+    options: SwiftSundayOptions,
+  ) : this(sourceApi, typeRegistry, options, GenerationMode.Client)
+
+  private val modelRuntime = SwiftModelRuntime(if (options.useSundayCore) "SundayCore" else SUNDAY_MODULE)
+
+  private val modelValidation = modelRuntime.validation
+  private val valueConstraints = modelRuntime.valueConstraints
 
   private val api =
     io.outfoxx.sunday.generator.ir
       .GeneratedPlacementResolver(
         sourceApi.placementConfiguration,
+        generationRole = mode.name.lowercase(),
         generationLanguage = "swift",
       ).resolve(sourceApi)
       .resolveProblemUris(options.defaultProblemBaseUri)
@@ -208,7 +217,12 @@ class SwiftSundayIrGenerator(
       reservedHelperTypes,
     ) { it.swiftDeclaredTypeName() }
   }
-  private val patchHelpers by lazy { SwiftPatchHelpers(api.models, reservedHelperTypes) { it.swiftDeclaredTypeName() } }
+  private val patchHelpers by lazy {
+    SwiftPatchHelpers(
+      api.models,
+      reservedHelperTypes,
+    ) { it.swiftDeclaredTypeName() }
+  }
 
   // Merge decoding reaches nested values and dispatch cases, not just models with patch companions.
   private val mergeDecodingModelKeys by lazy {
@@ -260,9 +274,15 @@ class SwiftSundayIrGenerator(
 
   private val nominalTypes = GeneratedNominalTypes(apiIndex::modelOrNull)
   private val nominalGenerator =
-    SwiftNominalTypes(nominalTypes, { validationViews }, { it.swiftDeclaredTypeName() }, { it.swiftTypeName() })
+    SwiftNominalTypes(
+      modelRuntime,
+      nominalTypes,
+      { validationViews },
+      { it.swiftDeclaredTypeName() },
+      { it.swiftTypeName() },
+    )
   private val validationViews =
-    SwiftValidationViews(modelProperties, apiIndex::modelOrNull, {
+    SwiftValidationViews(modelRuntime, modelProperties, apiIndex::modelOrNull, {
       it.swiftValidationTypeName()
     }, { it.swiftTypeName() }, { it.isFreeformObject && it.target("swift", "swift")?.typeName == null }, {
       if (it.target("swift", "swift")?.typeName != null) {
@@ -309,14 +329,16 @@ class SwiftSundayIrGenerator(
       }
     }
 
-  /** Generates Swift/Sunday service types from IR and registers them in the type registry. */
+  /** Registers the models, Problems and service types for this generation. */
   fun generateServiceTypes() {
     apiIndex.validateSchemaProblemResponses()
     typeRegistry.outputOwnership.current = api.outputOrigin()
 
-    options.requireBrokerServicesSupported("Swift/Sunday")
+    val server = mode == GenerationMode.Server
+    val target = if (server) "Swift/Hummingbird" else "Swift/Sunday"
+    options.requireBrokerServicesSupported(target)
     val services = api.swiftSundayServices()
-    services.requireNoUnsupportedPolicies(options.generationContext(GenerationMode.Client), "Swift/Sunday")
+    if (!server) services.requireNoUnsupportedPolicies(options.generationContext(mode), target)
     services.forEach { service ->
       val serviceName =
         DeclaredTypeName.typeName(
@@ -346,6 +368,49 @@ class SwiftSundayIrGenerator(
     val serviceOutputGroups = services.swiftOutputGroups()
     generateModelTypes(services, serviceOutputGroups)
     generateProblemTypes(services, serviceOutputGroups)
+    if (server) {
+      val hummingbird =
+        SwiftHummingbirdIrGenerator(
+          api,
+          typeRegistry,
+          { it.swiftStoredTypeName() },
+          { op, type -> op.swiftEventVariants(type) },
+          options.profile,
+          options.sseServerResponseMode,
+          { type, direction -> type.swiftPayloadValidation(direction) },
+          { it.swiftProblemTypeName() },
+          { value, type -> value.swiftValueCode(type.swiftTypeName().makeNonOptional(), type) },
+        )
+      val serviceNames =
+        services.associateWith { service ->
+          DeclaredTypeName.typeName(
+            "${service.target("swift", "swift")?.moduleName.orEmpty()}.${service.typeSimpleName()}",
+          )
+        }
+      serviceNames.forEach { (service, name) ->
+        hummingbird.generate(service, name, serviceOutputGroups[service], service.localTypeSpecs())
+      }
+      if (options.aggregateServices && services.size > 1) {
+        val aggregate = aggregateServiceTypeName()
+        if (aggregate in serviceNames.values) {
+          genError("Hummingbird aggregate '$aggregate' matches a generated service")
+        }
+        val delegates = serviceNames.map { (service, name) -> service.aggregatePropertyName() to name }
+        hummingbird.generateAggregate(aggregate, delegates)
+      }
+    } else {
+      generateClientServices(services, serviceOutputGroups)
+    }
+    codingHelpers.emit { name, helper, consumers ->
+      typeRegistry.outputOwnership.bindShared(name, consumers.map { it.modelOutputOrigin() })
+      typeRegistry.addModelType(name, helper)
+    }
+  }
+
+  private fun generateClientServices(
+    services: List<GeneratedService>,
+    serviceOutputGroups: Map<GeneratedService, String>,
+  ) {
     generateClientConfigurations()
 
     val serviceTypes =
@@ -362,7 +427,11 @@ class SwiftSundayIrGenerator(
       }
 
     if (options.aggregateServices && serviceTypes.size > 1) {
-      if (options.generateClientConfig) clientConfigurations.requireCompatibleAggregate(serviceTypes.map { it.service })
+      if (options.generateClientConfig) {
+        clientConfigurations.requireCompatibleAggregate(
+          serviceTypes.map { it.service },
+        )
+      }
       val aggregateTypeName = aggregateServiceTypeName()
       if (serviceTypes.any { serviceType -> serviceType.typeName == aggregateTypeName }) {
         genError(
@@ -371,17 +440,13 @@ class SwiftSundayIrGenerator(
       }
       typeRegistry.addServiceType(aggregateTypeName, generateAggregateServiceType(aggregateTypeName, serviceTypes))
     }
-    codingHelpers.emit { name, helper, consumers ->
-      typeRegistry.outputOwnership.bindShared(name, consumers.map { it.modelOutputOrigin() })
-      typeRegistry.addModelType(name, helper)
-    }
   }
 
   private fun GeneratedApi.swiftSundayServices(): List<GeneratedService> =
     services
       .mapNotNull { service ->
         service
-          .copy(operations = service.operations.filter { operation -> operation.isSwiftSundayOperation() })
+          .copy(operations = service.operations.filter { operation -> operation.isSwiftSundayOperation(service) })
           .withSwiftSundayBaseUri()
           .takeIf { filtered -> filtered.operations.isNotEmpty() }
       }
@@ -392,9 +457,12 @@ class SwiftSundayIrGenerator(
       swiftSundayServices().any { service -> service.typeSimpleName() == simpleName } ||
       aggregateServiceTypeName().simpleName == simpleName
 
-  private fun GeneratedOperation.isSwiftSundayOperation(): Boolean =
+  private fun GeneratedOperation.isSwiftSundayOperation(service: GeneratedService): Boolean =
     method !in asyncApiOperationMethods ||
-      (path.startsWith("/") && !hasNonHttpProtocolBinding())
+      (
+        isHttpPathAsyncApiOperation() &&
+          service.allowsHttpSubscriptions()
+      )
 
   private fun GeneratedService.withSwiftSundayBaseUri(): GeneratedService =
     takeUnless { service ->
@@ -536,9 +604,9 @@ class SwiftSundayIrGenerator(
           }
         },
       ).apply {
-        addSuperType(SwiftModelValidation.validatable)
-        val validatorName = SwiftModelValidation.name(typeName)
-        addFunction(SwiftModelValidation.instance(validatorName))
+        addSuperType(modelValidation.validatable)
+        val validatorName = modelValidation.name(typeName)
+        addFunction(modelValidation.instance(validatorName))
         val body =
           CodeBlock
             .builder()
@@ -556,7 +624,7 @@ class SwiftSundayIrGenerator(
                 add(normalizedObjectValidation(fallbackSchema))
               } else {
                 add(
-                  SwiftModelValidation.fields(
+                  modelValidation.fields(
                     exposedProperties.map {
                       GeneratedModelProperties.Field(it, it, false)
                     },
@@ -574,7 +642,7 @@ class SwiftSundayIrGenerator(
             FunctionSpec
               .builder("_sundayValidationValue")
               .addDoc("Retains fallback identity and current declared fields without invoking a codec.\n")
-              .returns(SwiftValueConstraints.valueType)
+              .returns(valueConstraints.valueType)
               .addCode(
                 validationViews.objectView(
                   fallbackSchema,
@@ -591,7 +659,7 @@ class SwiftSundayIrGenerator(
           if (normalized) {
             normalizedValidatorType(validatorName, typeName, CodeBlock.of("value._sundayValidationValue()"), body)
           } else {
-            SwiftModelValidation.type(validatorName, typeName, body)
+            modelValidation.type(validatorName, typeName, body)
           },
           outputDirectory = outputDirectory,
           outputGroup = outputGroup,
@@ -631,7 +699,7 @@ class SwiftSundayIrGenerator(
             .throws(true)
             .apply {
               if (normalized) {
-                addStatement("var validationContext = try %T.decodingValue(decoder)", SwiftModelValidation.context)
+                addStatement("var validationContext = try %T.decodingValue(decoder)", modelValidation.context)
                 beginControlFlow(
                   "guard",
                   "%T.isValid(normalized: validationContext.originalValue!, .response, context: &validationContext) else",
@@ -659,7 +727,7 @@ class SwiftSundayIrGenerator(
               if (!normalized) {
                 addStatement(
                   "var validationContext = try %T.decoding(decoder, numericFields: %L, dynamicFields: %L)",
-                  SwiftModelValidation.context,
+                  modelValidation.context,
                   swiftNumericFieldNames(),
                   swiftDynamicFieldNames(),
                 )
@@ -721,8 +789,17 @@ class SwiftSundayIrGenerator(
   ) {
     val problemOutputGroups = services.problemOutputGroups(serviceOutputGroups)
 
-    (if (api.services.isEmpty()) api.problems else services.flatMap { service -> service.referencedProblems(apiIndex) })
-      .distinctBy { problem -> problem.swiftProblemTypeName() }
+    (
+      if (api.services.isEmpty()) {
+        api.problems
+      } else {
+        services.flatMap { service ->
+          service.referencedProblems(
+            apiIndex,
+          )
+        }
+      }
+    ).distinctBy { problem -> problem.swiftProblemTypeName() }
       .forEach { problem ->
         typeRegistry.addModelType(
           problem.swiftProblemTypeName().also { typeRegistry.outputOwnership.bind(it, problem.outputOrigin(api)) },
@@ -969,17 +1046,17 @@ class SwiftSundayIrGenerator(
         addAll(reservedHelperTypes)
         api.models.forEach { model ->
           add(model.swiftDeclaredTypeName())
-          add(SwiftModelValidation.name(model.swiftValidationTypeName()))
+          add(modelValidation.name(model.swiftValidationTypeName()))
           if (model.hasSwiftReferenceType) {
             val reference = model.swiftReferenceTypeName()
             add(reference)
-            add(SwiftModelValidation.name(reference))
+            add(modelValidation.name(reference))
           }
         }
         discriminatorFallbacks.forEach { (model, fallback) ->
           val type = model.swiftFallbackTypeName(fallback)
           add(type)
-          add(SwiftModelValidation.name(type))
+          add(modelValidation.name(type))
         }
       }.toMutableSet()
 
@@ -995,8 +1072,8 @@ class SwiftSundayIrGenerator(
       do {
         val name = allocator(type).newName("Any${type.simpleName}")
         implementationType = type.peerType(name)
-      } while (SwiftModelValidation.name(implementationType) in reservedTypes)
-      val validator = SwiftModelValidation.name(implementationType)
+      } while (modelValidation.name(implementationType) in reservedTypes)
+      val validator = modelValidation.name(implementationType)
       reservedTypes.add(implementationType)
       reservedTypes.add(validator)
       allocator(validator).newName(validator.simpleName, validator)
@@ -1076,10 +1153,10 @@ class SwiftSundayIrGenerator(
   }
 
   private val runtimeProblemTypeName: DeclaredTypeName =
-    if (api.hasGeneratedSwiftTypeNamed(PROBLEM.simpleName)) {
-      QUALIFIED_PROBLEM
+    if (api.hasGeneratedSwiftTypeNamed(modelRuntime.problem.simpleName)) {
+      modelRuntime.qualifiedProblem
     } else {
-      PROBLEM
+      modelRuntime.problem
     }
 
   private data class GeneratedSwiftService(
@@ -1267,7 +1344,13 @@ class SwiftSundayIrGenerator(
 
   private val clientSettingsType = DeclaredTypeName.typeName("Sunday.ClientSettings")
   private val clientConfigurations by lazy {
-    if (options.generateClientConfig) api.clientConfigurations(api.swiftSundayServices()) else emptyList()
+    if (mode == GenerationMode.Client &&
+      options.generateClientConfig
+    ) {
+      api.clientConfigurations(api.swiftSundayServices())
+    } else {
+      emptyList()
+    }
   }
 
   private fun generateClientConfigurations() {
@@ -1294,7 +1377,12 @@ class SwiftSundayIrGenerator(
             .addModifiers(PUBLIC)
             .addSuperType(SENDABLE)
             .addDoc("Server variables for ${plan.name}.")
-        val init = FunctionSpec.constructorBuilder().addModifiers(PUBLIC).addDoc("Creates server configuration values.")
+        val init =
+          FunctionSpec
+            .constructorBuilder()
+            .addModifiers(
+              PUBLIC,
+            ).addDoc("Creates server configuration values.")
         if (plan.requiresDocumentBaseUri) {
           builder.addProperty(PropertySpec.builder("documentBaseURL", URL, PUBLIC).build())
           init.addParameter("documentBaseURL", URL).addStatement("self.documentBaseURL = documentBaseURL")
@@ -1638,9 +1726,28 @@ class SwiftSundayIrGenerator(
         serviceTypeBuilder.addType(typeSpec)
       }
 
+      val managedOperations by lazy {
+        val servers = clientConfigurations.filter { service.name in it.services }.map { it.server }
+        api.clientFactoryProfiles(service, options.profile).flatMapTo(mutableSetOf()) { profile ->
+          api
+            .clientFactorySecurity(service, profile, servers)
+            .filterValues { choices -> choices.any { it.bindings.isNotEmpty() } }
+            .keys
+        }
+      }
       service.operations.forEach { operation ->
-        val operationFunction = operation.operationFunction(service)
-        serviceTypeBuilder.addFunction(operationFunction)
+        val parameters = operation.swiftParameterViews(service)
+        serviceTypeBuilder.addFunction(operation.operationFunction(service, parameters))
+        // Factory credentials are attached by the transport. Preserve the direct-call signature for existing clients.
+        val explicitCredentials = parameters.dropLast(operation.parameters.size)
+        if (options.generateClientConfig &&
+          explicitCredentials.any { !it.isNullable && !it.isConstant } &&
+          operation.id in managedOperations
+        ) {
+          serviceTypeBuilder.addFunction(
+            operation.operationFunction(service, parameters.takeLast(operation.parameters.size)),
+          )
+        }
       }
 
       return serviceTypeBuilder
@@ -1712,7 +1819,12 @@ class SwiftSundayIrGenerator(
             problemTypeName,
           )
         } else {
-          builder.add("%T(type: %T.type, problemType: %T.self)", PROBLEM_REGISTRATION, problemTypeName, problemTypeName)
+          builder.add(
+            "%T(type: %T.type, problemType: %T.self)",
+            PROBLEM_REGISTRATION,
+            problemTypeName,
+            problemTypeName,
+          )
         }
         if (idx < problems.size - 1) {
           builder.add(",\n")
@@ -1825,7 +1937,7 @@ class SwiftSundayIrGenerator(
   ) {
     if (this in normalizedValidationModels) {
       typeRegistry.addModelType(
-        SwiftModelValidation.name(swiftValidationTypeName()),
+        modelValidation.name(swiftValidationTypeName()),
         normalizedValidator(),
         outputDirectory = outputDirectory,
         outputGroup = outputGroup,
@@ -1833,7 +1945,7 @@ class SwiftSundayIrGenerator(
       return
     }
     val valueType = aliasStoredTypeName(true)
-    val name = SwiftModelValidation.name(swiftValidationTypeName())
+    val name = modelValidation.name(swiftValidationTypeName())
     val reference =
       when (kind) {
         GeneratedModel.Kind.ARRAY -> GeneratedTypeRef(GeneratedTypeRef.Kind.ARRAY, "array", arguments = aliases)
@@ -1842,14 +1954,14 @@ class SwiftSundayIrGenerator(
       }
     val property = GeneratedModelProperty("value", reference ?: GeneratedTypeRef.scalar("any"), validation = validation)
     val body =
-      SwiftModelValidation.scalar(
+      modelValidation.scalar(
         listOf(property),
         modelProperties,
         nested = reference?.swiftNestedValidation(CodeBlock.of("value")),
       )
     typeRegistry.addModelType(
       name,
-      SwiftModelValidation.type(name, valueType, body),
+      modelValidation.type(name, valueType, body),
       outputDirectory = outputDirectory,
       outputGroup = outputGroup,
     )
@@ -1861,7 +1973,7 @@ class SwiftSundayIrGenerator(
     outputGroup: String?,
   ) {
     if (model.nominal || nominalTypes.branches(model).isNotEmpty()) {
-      val name = SwiftModelValidation.name(model.swiftValidationTypeName())
+      val name = modelValidation.name(model.swiftValidationTypeName())
       typeRegistry.addModelType(
         name,
         nominalGenerator.validator(model),
@@ -1879,15 +1991,15 @@ class SwiftSundayIrGenerator(
         model.inherits.any {
           it.modelOrNull(apiIndex)?.isSwiftClassModel == true
         }
-    if (!inherited) addSuperType(SwiftModelValidation.validatable)
-    val name = SwiftModelValidation.name(model.swiftValidationTypeName())
+    if (!inherited) addSuperType(modelValidation.validatable)
+    val name = modelValidation.name(model.swiftValidationTypeName())
     if (protocolModel) {
       typeRegistry.addModelType(
         name,
         if (model in normalizedValidationModels) {
           model.normalizedProtocolValidator()
         } else {
-          SwiftModelValidation.type(
+          modelValidation.type(
             name,
             model.swiftDeclaredTypeName().swiftExistentialTypeName(),
             CodeBlock.of("return value.isValid(mode, context: &context)\n"),
@@ -1898,7 +2010,7 @@ class SwiftSundayIrGenerator(
       )
       return
     }
-    addFunction(SwiftModelValidation.instance(name, inherited, model.hasExternalSwiftSubclass))
+    addFunction(modelValidation.instance(name, inherited, model.hasExternalSwiftSubclass))
     if (model in normalizedValidationModels) {
       if (model.kind == GeneratedModel.Kind.OBJECT) {
         addFunction(
@@ -1907,7 +2019,7 @@ class SwiftSundayIrGenerator(
             .apply { if (model.hasPublicSwiftSupport) addModifiers(model.swiftMemberAccess) }
             .addDoc("Supplies current wire fields without serialization or model construction.\n")
             .apply { if (inherited) addModifiers(OVERRIDE) }
-            .returns(SwiftValueConstraints.valueType)
+            .returns(valueConstraints.valueType)
             .addCode(
               validationViews.objectView(
                 model,
@@ -1958,7 +2070,7 @@ class SwiftSundayIrGenerator(
         GeneratedModel.Kind.UNION -> model.swiftUnionValidation()
         GeneratedModel.Kind.OBJECT -> {
           val fields =
-            SwiftModelValidation.fields(
+            modelValidation.fields(
               modelProperties.fields(model).map { field ->
                 if (model.isProblemModel) {
                   GeneratedModelProperties.Field(
@@ -1998,7 +2110,7 @@ class SwiftSundayIrGenerator(
       }
     typeRegistry.addModelType(
       name,
-      SwiftModelValidation.type(name, model.swiftDeclaredTypeName(), body),
+      modelValidation.type(name, model.swiftDeclaredTypeName(), body),
       outputDirectory = outputDirectory,
       outputGroup = outputGroup,
     )
@@ -2019,7 +2131,7 @@ class SwiftSundayIrGenerator(
           ).beginControlFlow("switch", "tag")
           .apply {
             property.externalDiscriminatorModels().forEach { branch ->
-              val validator = SwiftModelValidation.name(branch.swiftDeclaredTypeName())
+              val validator = modelValidation.name(branch.swiftDeclaredTypeName())
               addStatement("case %S:", branch.discriminatorValue ?: branch.name)
               indent()
               addStatement(
@@ -2038,7 +2150,7 @@ class SwiftSundayIrGenerator(
             if (fallback == null) {
               addStatement("return context.reject(.discriminator)")
             } else {
-              val validator = SwiftModelValidation.name(fallback.hierarchy.swiftFallbackTypeName(fallback))
+              val validator = modelValidation.name(fallback.hierarchy.swiftFallbackTypeName(fallback))
               addStatement(
                 "guard !value.hasProjectedSchema || value.represents(%T.self) else { return context.reject(.discriminator) }",
                 validator,
@@ -2058,7 +2170,7 @@ class SwiftSundayIrGenerator(
     }
 
   private fun GeneratedModel.normalizedValidator(): TypeSpec.Builder {
-    val name = SwiftModelValidation.name(swiftValidationTypeName())
+    val name = modelValidation.name(swiftValidationTypeName())
     val valueType =
       if (target("swift", "swift")?.typeName != null) {
         swiftDeclaredTypeName()
@@ -2078,7 +2190,7 @@ class SwiftSundayIrGenerator(
         CodeBlock.of(
           "(try? %T().encodeTree(value)).map { %T($0) } ?? .invalid",
           DeclaredTypeName.typeName("PotentCodables.AnyValueEncoder"),
-          SwiftValueConstraints.valueType,
+          valueConstraints.valueType,
         )
       } else {
         when (kind) {
@@ -2086,11 +2198,11 @@ class SwiftSundayIrGenerator(
           GeneratedModel.Kind.ENUM -> {
             val unknown = unknownValue?.let { raw -> swiftEnumEntries().single { it.value == raw }.name }
             if (unknown == null) {
-              CodeBlock.of("%T.string(value.rawValue)", SwiftValueConstraints.valueType)
+              CodeBlock.of("%T.string(value.rawValue)", valueConstraints.valueType)
             } else {
               CodeBlock.of(
                 "%T.string(value.rawValue, isUnknown: { if case .%N = value { return true }; return false }())",
-                SwiftValueConstraints.valueType,
+                valueConstraints.valueType,
                 unknown,
               )
             }
@@ -2098,14 +2210,14 @@ class SwiftSundayIrGenerator(
           GeneratedModel.Kind.UNION ->
             if (isAliasLike) {
               if (valueType == ANY_VALUE) {
-                CodeBlock.of("%T(value)", SwiftValueConstraints.valueType)
+                CodeBlock.of("%T(value)", valueConstraints.valueType)
               } else {
                 validationViews.project(aliases.first(), CodeBlock.of("value"))
               }
             } else {
               CodeBlock
                 .builder()
-                .add("{ () -> %T in\n", SwiftValueConstraints.valueType)
+                .add("{ () -> %T in\n", valueConstraints.valueType)
                 .indent()
                 .beginControlFlow("switch", "value")
                 .apply {
@@ -2113,14 +2225,14 @@ class SwiftSundayIrGenerator(
                     addStatement(
                       "case .%N(let value): return %T.view(value)",
                       branch.unionCaseName,
-                      SwiftModelValidation.name(branch.swiftUnionCaseTypeName()),
+                      modelValidation.name(branch.swiftUnionCaseTypeName()),
                     )
                   }
                   discriminatorFallbacks[this@normalizedValidator]?.let { fallback ->
                     addStatement(
                       "case .%N(let value): return %T.view(value)",
                       fallback.fallbackName.swiftEnumCaseName,
-                      SwiftModelValidation.name(swiftFallbackTypeName(fallback)),
+                      modelValidation.name(swiftFallbackTypeName(fallback)),
                     )
                   }
                 }.endControlFlow("switch")
@@ -2186,7 +2298,7 @@ class SwiftSundayIrGenerator(
     body: CodeBlock,
     encodesCustomValue: Boolean = false,
   ): TypeSpec.Builder =
-    SwiftModelValidation
+    modelValidation
       .type(
         name,
         valueType,
@@ -2203,12 +2315,12 @@ class SwiftSundayIrGenerator(
               "Projects storage without constructing or encoding application models.\n"
             },
           ).addParameter("_", "value", valueType)
-          .returns(SwiftValueConstraints.valueType)
+          .returns(valueConstraints.valueType)
           .addCode("return %L\n", projection)
           .build(),
       ).addFunction(
-        SwiftModelValidation
-          .function(SwiftValueConstraints.valueType, "value", "normalized")
+        modelValidation
+          .function(valueConstraints.valueType, "value", "normalized")
           .addModifiers(STATIC)
           .addCode(body)
           .build(),
@@ -2224,7 +2336,7 @@ class SwiftSundayIrGenerator(
       val resolved = requireNotNull(fallback)
       addStatement(
         "let valid = %T.isValid(normalized: value, mode, context: &context)",
-        SwiftModelValidation.name(swiftFallbackTypeName(resolved)),
+        modelValidation.name(swiftFallbackTypeName(resolved)),
       )
       addStatement("if valid { context.selectAlternative(%L) }", cases.size)
       addStatement("return valid")
@@ -2249,7 +2361,7 @@ class SwiftSundayIrGenerator(
           indent()
           addStatement(
             "let valid = %T.isValid(normalized: value, mode, context: &context)",
-            SwiftModelValidation.name(branch.model.swiftDeclaredTypeName()),
+            modelValidation.name(branch.model.swiftDeclaredTypeName()),
           )
           addStatement("if valid { context.selectAlternative(%L) }", cases.indexOf(branch.model))
           addStatement("return valid")
@@ -2277,7 +2389,7 @@ class SwiftSundayIrGenerator(
     val view =
       CodeBlock
         .builder()
-        .add("{ () -> %T in\n", SwiftValueConstraints.valueType)
+        .add("{ () -> %T in\n", valueConstraints.valueType)
         .indent()
         .beginControlFlow("switch", "value")
         .apply {
@@ -2285,12 +2397,12 @@ class SwiftSundayIrGenerator(
             addStatement(
               "case let value as %T: return %T.view(value)",
               branch.swiftDeclaredTypeName(),
-              SwiftModelValidation.name(branch.swiftDeclaredTypeName()),
+              modelValidation.name(branch.swiftDeclaredTypeName()),
             )
           }
           if (fallback != null) {
             val name = swiftFallbackTypeName(fallback)
-            addStatement("case let value as %T: return %T.view(value)", name, SwiftModelValidation.name(name))
+            addStatement("case let value as %T: return %T.view(value)", name, modelValidation.name(name))
           }
         }.addStatement("default: return .invalid")
         .endControlFlow("switch")
@@ -2303,7 +2415,7 @@ class SwiftSundayIrGenerator(
           .builder()
           .apply {
             cases.forEach { branch ->
-              val validator = SwiftModelValidation.name(branch.swiftDeclaredTypeName())
+              val validator = modelValidation.name(branch.swiftDeclaredTypeName())
               beginControlFlow("if", "value.represents(%T.self)", validator)
               addStatement("return %T.isValid(normalized: value, mode, context: &context)", validator)
               endControlFlow("if")
@@ -2312,7 +2424,7 @@ class SwiftSundayIrGenerator(
               beginControlFlow("if", "value.isUnknown")
               addStatement(
                 "return %T.isValid(normalized: value, mode, context: &context)",
-                SwiftModelValidation.name(swiftFallbackTypeName(fallback)),
+                modelValidation.name(swiftFallbackTypeName(fallback)),
               )
               endControlFlow("if")
             }
@@ -2337,14 +2449,14 @@ class SwiftSundayIrGenerator(
         )
       }
     return normalizedValidatorType(
-      SwiftModelValidation.name(swiftValidationTypeName()),
+      modelValidation.name(swiftValidationTypeName()),
       if (isDiscriminatorMappingUnionModel && hasSwiftReferenceType) {
         swiftReferenceTypeName()
       } else {
         swiftDeclaredTypeName().swiftExistentialTypeName()
       },
       if (isDiscriminatorMappingUnionModel && hasSwiftReferenceType) {
-        CodeBlock.of("%T.view(value)", SwiftModelValidation.name(swiftReferenceTypeName()))
+        CodeBlock.of("%T.view(value)", modelValidation.name(swiftReferenceTypeName()))
       } else {
         view
       },
@@ -2402,7 +2514,7 @@ class SwiftSundayIrGenerator(
           beginControlFlow(
             "if",
             "context.matches({ context in %T.isValid(normalized: value, mode, context: &context) })",
-            SwiftModelValidation.name(branch.swiftDeclaredTypeName()),
+            modelValidation.name(branch.swiftDeclaredTypeName()),
           )
           addStatement("matches.append(%L)", index)
           endControlFlow("if")
@@ -2508,14 +2620,14 @@ class SwiftSundayIrGenerator(
       if (model.kind in setOf(GeneratedModel.Kind.ARRAY, GeneratedModel.Kind.MAP)) {
         return CodeBlock.of(
           "%T.isValid(%L, mode, context: &context)",
-          SwiftModelValidation.name(model.swiftValidationTypeName()),
+          modelValidation.name(model.swiftValidationTypeName()),
           value,
         )
       }
       if (model.isAliasLike) {
         return CodeBlock.of(
           "%T.isValid(%L, mode, context: &context)",
-          SwiftModelValidation.name(model.swiftValidationTypeName()),
+          modelValidation.name(model.swiftValidationTypeName()),
           value,
         )
       }
@@ -2736,16 +2848,16 @@ class SwiftSundayIrGenerator(
     caseName: String,
   ) {
     val name = caseType.nestedType("Validation")
-    addSuperType(SwiftModelValidation.validatable)
-    addFunction(SwiftModelValidation.instance(name))
+    addSuperType(modelValidation.validatable)
+    addFunction(modelValidation.instance(name))
     addType(
-      SwiftModelValidation
+      modelValidation
         .type(
           name,
           caseType,
           CodeBlock.of(
             "return %T.isValid(.%N(value), mode, context: &context)\n",
-            SwiftModelValidation.name(envelope.model.swiftDeclaredTypeName()),
+            modelValidation.name(envelope.model.swiftDeclaredTypeName()),
             caseName,
           ),
         ).build(),
@@ -2757,7 +2869,7 @@ class SwiftSundayIrGenerator(
       .builder()
       .addStatement(
         "var validationContext = try %T.decoding(decoder, numericFields: %L, dynamicFields: %L, retainValues: %L)",
-        SwiftModelValidation.context,
+        modelValidation.context,
         model.swiftNumericFieldNames(),
         model.swiftDynamicFieldNames(),
         model in normalizedValidationModels,
@@ -2783,7 +2895,11 @@ class SwiftSundayIrGenerator(
                   property.name.swiftIdentifierName,
                 )
               } else {
-                addStatement("case .%N(let value):%Wreturn value.%N", case.caseName, property.name.swiftIdentifierName)
+                addStatement(
+                  "case .%N(let value):%Wreturn value.%N",
+                  case.caseName,
+                  property.name.swiftIdentifierName,
+                )
               }
             }
             fallback?.let { resolved ->
@@ -3406,15 +3522,15 @@ class SwiftSundayIrGenerator(
       .throws(true)
       .apply {
         if (cases.isNotEmpty() && cases.all { it.isProblemModel }) {
-          addStatement("let decoder = try %T.normalized(decoder)", DeclaredTypeName("Sunday", "ProblemDecoding"))
+          addStatement("let decoder = try %T.normalized(decoder)", modelRuntime.problemDecoding)
         }
         val discriminator = unionDiscriminator(cases)
         if (this@unionDecoderConstructor in normalizedValidationModels) {
-          addStatement("var context = try %T.decodingValue(decoder)", SwiftModelValidation.context)
+          addStatement("var context = try %T.decodingValue(decoder)", modelValidation.context)
           beginControlFlow(
             "guard",
             "%T.isValid(normalized: context.originalValue!, .response, context: &context) else",
-            SwiftModelValidation.name(swiftValidationTypeName()),
+            modelValidation.name(swiftValidationTypeName()),
           )
           addStatement("throw context.decodingError")
           endControlFlow("guard")
@@ -3671,7 +3787,7 @@ class SwiftSundayIrGenerator(
               ".add(instance, named: %S)\n" +
               customFields.map { ".add(%N, named: %S)\n" }.joinToString("") +
               ".build()",
-            DESCRIPTION_BUILDER,
+            modelRuntime.descriptionBuilder,
             SelfTypeName.INSTANCE,
             "type",
             "title",
@@ -3694,7 +3810,7 @@ class SwiftSundayIrGenerator(
       .addParameter("from", "decoder", DECODER)
       .throws(true)
       .apply {
-        addStatement("let problem = try %T(from: decoder)", GENERIC_PROBLEM)
+        addStatement("let problem = try %T(from: decoder)", modelRuntime.genericProblem)
         beginControlFlow("guard", "problem.type == Self.type else")
         addStatement(
           "throw %T.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: %S))",
@@ -3742,7 +3858,7 @@ class SwiftSundayIrGenerator(
       .apply {
         addStatement(
           "let problem = %T(type: type,%Wtitle: title,%Wstatus: status,%Wdetail: detail,%Winstance: instance,%Wparameters: parameters)",
-          GENERIC_PROBLEM,
+          modelRuntime.genericProblem,
         )
         addStatement("try problem.encode(to: encoder)")
         if (customFields.isNotEmpty()) {
@@ -3931,8 +4047,18 @@ class SwiftSundayIrGenerator(
       )
     }
 
-    if (!isProtocolModel && identifiableProperty != null && identifiableProperty.name != "id") {
-      typeBuilder.addProperty(swiftIdentifiableIdProperty(identifiableProperty, patchable))
+    val identitySource =
+      if (isProtocolHierarchyValueModel && inheritedModel?.isProtocolHierarchyRootModel == true) {
+        ancestorModels(apiIndex).firstNotNullOfOrNull { it.identifiablePropertyOrNull() }
+      } else {
+        identifiableProperty
+      }
+    if (!isProtocolModel &&
+      identitySource != null &&
+      identitySource.name != "id" &&
+      storedProperties.none { it.name == "id" }
+    ) {
+      typeBuilder.addProperty(swiftIdentifiableIdProperty(identitySource, patchable))
     }
 
     if (isProblemHierarchyValueModel && storedProperties.none { property -> property.name == "parameters" }) {
@@ -4431,9 +4557,9 @@ class SwiftSundayIrGenerator(
             }
           },
         ).apply {
-          addSuperType(SwiftModelValidation.validatable)
-          val validatorName = SwiftModelValidation.name(anyRefTypeName)
-          addFunction(SwiftModelValidation.instance(validatorName))
+          addSuperType(modelValidation.validatable)
+          val validatorName = modelValidation.name(anyRefTypeName)
+          addFunction(modelValidation.instance(validatorName))
           val validation =
             CodeBlock
               .builder()
@@ -4459,7 +4585,7 @@ class SwiftSundayIrGenerator(
               val projection =
                 CodeBlock
                   .builder()
-                  .add("{ () -> %T in\n", SwiftValueConstraints.valueType)
+                  .add("{ () -> %T in\n", valueConstraints.valueType)
                   .indent()
                   .beginControlFlow("switch", "value")
                   .apply {
@@ -4467,14 +4593,14 @@ class SwiftSundayIrGenerator(
                       addStatement(
                         "case .%N(let value): return %T.view(value)",
                         model.discriminatorCaseName,
-                        SwiftModelValidation.name(model.swiftValidationTypeName()),
+                        modelValidation.name(model.swiftValidationTypeName()),
                       )
                     }
                     if (fallback != null && fallbackTypeName != null) {
                       addStatement(
                         "case .%N(let value): return %T.view(value)",
                         fallback.fallbackName.swiftEnumCaseName,
-                        SwiftModelValidation.name(fallbackTypeName),
+                        modelValidation.name(fallbackTypeName),
                       )
                     }
                   }.endControlFlow("switch")
@@ -4487,11 +4613,11 @@ class SwiftSundayIrGenerator(
                 projection,
                 CodeBlock.of(
                   "return %T.isValid(normalized: value, mode, context: &context)\n",
-                  SwiftModelValidation.name(typeName),
+                  modelValidation.name(typeName),
                 ),
               )
             } else {
-              SwiftModelValidation.type(validatorName, anyRefTypeName, validation)
+              modelValidation.type(validatorName, anyRefTypeName, validation)
             },
             outputDirectory = outputDirectory,
             outputGroup = outputGroup,
@@ -4579,11 +4705,11 @@ class SwiftSundayIrGenerator(
               .throws(true)
               .apply {
                 if (this@referenceTypeOrNull in normalizedValidationModels) {
-                  addStatement("var context = try %T.decodingValue(decoder)", SwiftModelValidation.context)
+                  addStatement("var context = try %T.decodingValue(decoder)", modelValidation.context)
                   beginControlFlow(
                     "guard",
                     "%T.isValid(normalized: context.originalValue!, .response, context: &context) else",
-                    SwiftModelValidation.name(typeName),
+                    modelValidation.name(typeName),
                   )
                   addStatement("throw context.decodingError")
                   endControlFlow("guard")
@@ -4701,7 +4827,7 @@ class SwiftSundayIrGenerator(
         }.joinToCode(",%W")
 
     return ExtensionSpec
-      .builder(ANY_PATCH_OP)
+      .builder(modelRuntime.anyPatchOp)
       .addConditionalConstraint(typeVariable("Value", bound(SAME_TYPE, typeName)))
       .addFunction(
         FunctionSpec
@@ -4784,7 +4910,7 @@ class SwiftSundayIrGenerator(
           .addCode(
             CodeBlock
               .builder()
-              .add("%[return %T(%T.self)\n", DESCRIPTION_BUILDER, typeName)
+              .add("%[return %T(%T.self)\n", modelRuntime.descriptionBuilder, typeName)
               .apply {
                 properties.forEach { property ->
                   add(".add(%N, named: %S)\n", property.name.swiftIdentifierName, property.name.swiftIdentifierName)
@@ -4957,7 +5083,13 @@ class SwiftSundayIrGenerator(
               ).defaultValue("[:]")
               .build(),
           )
-          if (!model.inheritsExtensionStorage()) addStatement("self.%N = %L", extensionFieldName, extensionValue(model))
+          if (!model.inheritsExtensionStorage()) {
+            addStatement(
+              "self.%N = %L",
+              extensionFieldName,
+              extensionValue(model),
+            )
+          }
         }
         localProperties
           .filterNot { property -> isRootProblemModel && property.isSatisfiedByBaseProblemClass() }
@@ -5022,8 +5154,13 @@ class SwiftSundayIrGenerator(
   private fun GeneratedModel.swiftDynamicFieldNames(): CodeBlock =
     modelProperties
       .fields(this)
-      .filter { it.effective.allowedValues != null && modelProperties.declarationType(it.effective.type).name == "any" }
-      .map { CodeBlock.of("%S", it.wireName) }
+      .filter {
+        it.effective.allowedValues != null &&
+          modelProperties
+            .declarationType(
+              it.effective.type,
+            ).name == "any"
+      }.map { CodeBlock.of("%S", it.wireName) }
       .joinToCode(", ", "[", "]")
 
   private fun GeneratedModel.swiftNumericFieldNames(): CodeBlock =
@@ -5046,7 +5183,7 @@ class SwiftSundayIrGenerator(
         if (decoding) {
           addStatement(
             "var validationContext = try %T.decoding(decoder, numericFields: %L, dynamicFields: %L, retainValues: %L)",
-            SwiftModelValidation.context,
+            modelValidation.context,
             swiftNumericFieldNames(),
             swiftDynamicFieldNames(),
             this@swiftConstructorValidation in normalizedValidationModels,
@@ -5054,12 +5191,12 @@ class SwiftSundayIrGenerator(
           beginControlFlow(
             "if",
             "!%T.isValid(self, .response, context: &validationContext)",
-            SwiftModelValidation.name(swiftValidationTypeName()),
+            modelValidation.name(swiftValidationTypeName()),
           )
           addStatement("throw validationContext.decodingError")
           endControlFlow("if")
         } else {
-          addStatement("try %T.validate(self, .response)", SwiftModelValidation.name(swiftValidationTypeName()))
+          addStatement("try %T.validate(self, .response)", modelValidation.name(swiftValidationTypeName()))
         }
         if (isSwiftClassModel) endControlFlow("if")
       }.build()
@@ -5210,7 +5347,14 @@ class SwiftSundayIrGenerator(
             val field = GeneratedModelProperties.Field(property, property, false)
             if (pattern.validation.isNotEmpty() || pattern.allowedValues != null) {
               addStatement("let container = allProperties")
-              add(SwiftModelConstraints.decode(listOf(field), false, modelProperties) { CodeBlock.of("key") })
+              add(
+                SwiftModelConstraints.decode(
+                  modelRuntime,
+                  listOf(field),
+                  false,
+                  modelProperties,
+                ) { CodeBlock.of("key") },
+              )
             }
             endControlFlow("if")
           }
@@ -5237,6 +5381,7 @@ class SwiftSundayIrGenerator(
               addStatement("let container = allProperties")
               add(
                 SwiftModelConstraints.decode(
+                  modelRuntime,
                   listOf(GeneratedModelProperties.Field(property, property, false)),
                   false,
                   modelProperties,
@@ -5299,7 +5444,12 @@ class SwiftSundayIrGenerator(
           ) {
             beginControlFlow("for", "(key, value) in %N", extensionFieldName)
           } else {
-            beginControlFlow("for", "(key, value) in %N where %L", extensionFieldName, retainedExtension(model, "key"))
+            beginControlFlow(
+              "for",
+              "(key, value) in %N where %L",
+              extensionFieldName,
+              retainedExtension(model, "key"),
+            )
           }
           addStatement(
             "try extensionContainer.encode(AdditionalPropertyValue(value: value), forKey: UnknownPropertyCodingKey(stringValue: key))",
@@ -5344,7 +5494,7 @@ class SwiftSundayIrGenerator(
       .throws(true)
       .apply {
         if (model.isProblemModel) {
-          addStatement("let decoder = try %T.normalized(decoder)", DeclaredTypeName("Sunday", "ProblemDecoding"))
+          addStatement("let decoder = try %T.normalized(decoder)", modelRuntime.problemDecoding)
         }
       }.addStatement(
         "let %L = try decoder.container(keyedBy: CodingKeys.self)",
@@ -5374,7 +5524,7 @@ class SwiftSundayIrGenerator(
             }
           val codingTypeName =
             if (patchable) {
-              (if (property.patchDeletionAllowed == true) PATCH_OP else UPDATE_OP)
+              (if (property.patchDeletionAllowed == true) modelRuntime.patchOp else modelRuntime.updateOp)
                 .parameterizedBy(property.type.swiftStoredTypeName().makeNonOptional())
             } else {
               property.swiftTypeName().makeNonOptional()
@@ -5825,14 +5975,16 @@ class SwiftSundayIrGenerator(
   }
 
   private fun GeneratedModelProperty.swiftPatchOpTypeName(): TypeName {
-    val base = if (patchDeletionAllowed == true) PATCH_OP else UPDATE_OP
+    val base = if (patchDeletionAllowed == true) modelRuntime.patchOp else modelRuntime.updateOp
     return base.parameterizedBy(type.swiftPublicTypeName().makeNonOptional())
   }
 
-  private fun GeneratedOperation.operationFunction(service: GeneratedService): FunctionSpec {
+  private fun GeneratedOperation.operationFunction(
+    service: GeneratedService,
+    parameters: List<GeneratedOperationParameter>,
+  ): FunctionSpec {
     val response = primarySuccessResponse()
     val returnType = returnTypeName(response)
-    val parameters = swiftParameterViews(service)
     val legacySecurity =
       api
         .clientConstructorSecurity(
@@ -5969,6 +6121,28 @@ class SwiftSundayIrGenerator(
           .build()
     }
 
+  private fun GeneratedOperation.swiftEventVariants(response: GeneratedTypeRef?): List<SwiftEventVariant> {
+    val names = NameAllocator()
+    val types = response?.flattenedUnionTypes().orEmpty().distinct()
+    if (types.isEmpty() || types.any { it.kind != GeneratedTypeRef.Kind.NAMED }) {
+      genError("Discriminated SSE operation '$id' requires named event models")
+    }
+    val variants =
+      types.map { type ->
+        val typeName = type.swiftTypeName()
+        val modelName = (typeName as? DeclaredTypeName)?.simpleName ?: type.name
+        val wireName = type.modelOrNull(apiIndex)?.discriminatorValue ?: modelName
+        if (wireName.isEmpty() || wireName.any { it == '\r' || it == '\n' }) {
+          genError("Invalid SSE event name for '$modelName' in '$id'")
+        }
+        SwiftEventVariant(wireName, names.newName(modelName.swiftIdentifierName), type, typeName)
+      }
+    variants.groupBy { it.wireName }.entries.firstOrNull { it.value.size > 1 }?.let {
+      genError("Duplicate SSE event name '${it.key}' in '$id'")
+    }
+    return variants
+  }
+
   private fun GeneratedOperation.eventStreamCode(
     response: GeneratedResponse?,
     parameters: List<GeneratedOperationParameter>,
@@ -5983,25 +6157,9 @@ class SwiftSundayIrGenerator(
 
     when (streaming?.eventMode) {
       GeneratedStreaming.EventMode.DISCRIMINATED -> {
-        val eventTypes =
-          responseType
-            ?.flattenedUnionTypes()
-            .orEmpty()
-            .filter { type -> type.kind == GeneratedTypeRef.Kind.NAMED }
-
-        val decoderCases =
-          eventTypes.joinToString("\n  ") { "case %S: return try decoder.decode(%T.self, from: data)" }
-        val decoderParams =
-          eventTypes.flatMap { type ->
-            val typeName = type.swiftTypeName()
-            val discriminatorValue =
-              type
-                .modelOrNull(apiIndex)
-                ?.discriminatorValue
-                ?: (typeName as? DeclaredTypeName)?.simpleName
-                ?: "$typeName"
-            listOf(discriminatorValue, typeName)
-          }
+        val variants = swiftEventVariants(responseType)
+        val decoderCases = variants.joinToString("\n  ") { "case %S: return try decoder.decode(%T.self, from: data)" }
+        val decoderParams = variants.flatMap { listOf(it.wireName, it.typeName) }
 
         builder.add(",\n")
         builder.add(
@@ -6053,27 +6211,73 @@ class SwiftSundayIrGenerator(
     val contentTypeParameter = headerParameters.contentTypeParameterOrNull()
 
     builder.add("method: .%L", swiftRequestMethod())
-    builder.add(",\npathTemplate: %S", path)
+    val pathTemplate =
+      pathParameters.fold(path) { template, parameter ->
+        val operator =
+          when (parameter.source.encoding?.style) {
+            "label" -> "."
+            "matrix" -> ";"
+            else -> ""
+          }
+        if (operator.isEmpty()) {
+          template
+        } else {
+          val explode = if (parameter.source.encoding?.explode == true) "*" else ""
+          template.replace("{${parameter.wireName}}", "{$operator${parameter.wireName}$explode}")
+        }
+      }
+    builder.add(",\npathTemplate: %S", pathTemplate)
     builder.add(",\n%L", pathParameters.requestParametersCode("pathParameters", throwing = !eventStream))
     builder.add(",\n%L", queryParameters.requestParametersCode("queryParameters", throwing = !eventStream))
 
     requestBody?.let { body ->
       builder.add(",\nbody: body")
-      builder.add(",\ncontentTypes: %L", body.contentTypesCode(contentTypeParameter, throwing = !eventStream))
+      val contentTypes = body.contentTypesCode(contentTypeParameter, throwing = !eventStream)
+      builder.add(
+        ",\ncontentTypes: %L",
+        if (body.required) contentTypes else CodeBlock.of("body == nil ? nil : %L", contentTypes),
+      )
     } ?: builder.add(",\nbody: %T.none,\ncontentTypes: nil", EMPTY)
 
     builder.add(
       ",\nacceptTypes: %L",
       if (eventStream) mediaTypesArray("text/event-stream") else response.acceptTypesCode(throwing = true),
     )
-    builder.add(
-      ",\n%L",
+    val headers =
       headerParameters
-        .filterNot { parameter -> parameter == contentTypeParameter }
-        .requestParametersCode("headers", throwing = !eventStream),
-    )
+        .filterNot { it == contentTypeParameter }
+        .requestParametersCode("headers", throwing = !eventStream)
+    val cookies = parameters.withLocation(GeneratedParameter.Location.COOKIE)
+    if (cookies.isEmpty() || !options.useSundayCore) {
+      builder.add(",\n%L", headers)
+    } else {
+      val packed =
+        cookies.filter {
+          it.type.kind == GeneratedTypeRef.Kind.ARRAY && it.source.encoding?.explode == false
+        }
+      builder.add(
+        ",\nheaders: %L %T.headers(%L, %L",
+        if (eventStream) "try!" else "try",
+        PARAMETER_VALUES,
+        headers,
+        cookies.requestParametersCode("cookies", throwing = !eventStream),
+      )
+      if (packed.isNotEmpty()) {
+        builder.add(", packedCookies: [%L]", packed.map { CodeBlock.of("%S", it.wireName) }.joinToCode(", "))
+      }
+      builder.add(")")
+    }
 
     security?.let { builder.add(",\nsecurity: %L", it) }
+    // Shared-model clients target the SundayCore runtime. Legacy clients can still use the released runtime.
+    val formResponse =
+      options.useSundayCore &&
+        !eventStream &&
+        response?.type != null &&
+        response.mediaTypes.any { it.substringBefore(';').trim().equals("application/x-www-form-urlencoded", true) }
+    if (formResponse) builder.add(",\nresponseForm: %L", apiIndex.swiftFormSchema(this, requireNotNull(response.type)))
+    val binaryResponse = options.useSundayCore && !eventStream && response?.type?.isRawBinary == true
+    if (binaryResponse) builder.add(",\nallowsEmptyBinaryResponse: true")
     val names = NameAllocator()
     parameters.forEach { names.newName(it.name, it) }
     val parameterChecks =
@@ -6087,10 +6291,26 @@ class SwiftSundayIrGenerator(
     if (parameterChecks.isNotEmpty()) {
       // Capture arguments outside the callback scope shared by the canonical validation helpers.
       builder.add(",\nparameterValidation: { [%L] in\n%>", parameterChecks.map { it.first }.joinToCode(", "))
-      builder.add("let mode = %T.request\n", SwiftModelValidation.mode)
-      builder.add("var context = %T(collectsDiagnostics: true)\n", SwiftModelValidation.context)
+      builder.add("let mode = %T.request\n", modelValidation.mode)
+      builder.add("var context = %T(collectsDiagnostics: true)\n", modelValidation.context)
       parameterChecks.forEach { (_, check) -> builder.add("_ = %L\n", check) }
       builder.add("if !context.diagnostics.isEmpty { throw context.validationError }\n%<}")
+    }
+    val rawBody =
+      options.useSundayCore &&
+        !eventStream &&
+        !requestBody.isSwiftStreamingRequestBody &&
+        requestBody?.type?.isRawBinary == true &&
+        requestBody.mediaTypes != listOf("application/octet-stream")
+    if (rawBody) builder.add(",\nrawBody: true")
+    val multipart = requestBody?.takeIf { options.useSundayCore }?.let { apiIndex.swiftMultipartSchema(this, it) }
+    if (multipart != null) {
+      if (eventStream ||
+        requestBody.isSwiftStreamingRequestBody
+      ) {
+        genError("Multipart streaming is unsupported for '$id'")
+      }
+      builder.add(",\nmultipart: %L", multipart)
     }
     if (!eventStream && !requestBody.isSwiftStreamingRequestBody) {
       requestBody?.type?.swiftPayloadValidation("request")?.let { validation ->
@@ -6098,7 +6318,16 @@ class SwiftSundayIrGenerator(
       }
     }
     val arguments = builder.build()
-    return if (asSpec && (security != null || parameterChecks.isNotEmpty())) {
+    return if (asSpec &&
+      (
+        security != null ||
+          parameterChecks.isNotEmpty() ||
+          rawBody ||
+          binaryResponse ||
+          formResponse ||
+          multipart != null
+      )
+    ) {
       CodeBlock.of(
         "spec: %T%L(%>\n%L%<\n)",
         OPERATION_SPEC,
@@ -6115,7 +6344,7 @@ class SwiftSundayIrGenerator(
     if (model?.isAliasLike == true && !nullable) {
       return CodeBlock.of(
         "{ try %T.validate($0, .%L) }",
-        SwiftModelValidation.name(model.swiftValidationTypeName()),
+        modelValidation.name(model.swiftValidationTypeName()),
         mode,
       )
     }
@@ -6124,8 +6353,8 @@ class SwiftSundayIrGenerator(
       .builder()
       .add("{ value in\n")
       .indent()
-      .addStatement("let mode = %T.%L", SwiftModelValidation.mode, mode)
-      .addStatement("var context = %T(collectsDiagnostics: true)", SwiftModelValidation.context)
+      .addStatement("let mode = %T.%L", modelValidation.mode, mode)
+      .addStatement("var context = %T(collectsDiagnostics: true)", modelValidation.context)
       .beginControlFlow("if", "!(%L)", validation)
       .addStatement("throw context.validationError")
       .endControlFlow("if")
@@ -6239,6 +6468,22 @@ class SwiftSundayIrGenerator(
 
     forEachIndexed { idx, parameter ->
       builder.add("%S: ", parameter.wireName)
+      val delimiter =
+        if (options.useSundayCore &&
+          parameter.location == GeneratedParameter.Location.QUERY &&
+          parameter.type.kind == GeneratedTypeRef.Kind.ARRAY
+        ) {
+          when (parameter.source.encoding?.style) {
+            null, "form" -> "commaDelimited".takeIf { parameter.source.encoding?.explode == false }
+            "spaceDelimited", "pipeDelimited" -> parameter.source.encoding.style
+            else -> null
+          }
+        } else {
+          null
+        }
+      if (delimiter != null) {
+        builder.add("%L %T.%L(", if (throwing) "try" else "try!", PARAMETER_VALUES, delimiter)
+      }
       if (parameter.isConstant) {
         builder.add(
           "%L %T.encode(%L)",
@@ -6249,6 +6494,7 @@ class SwiftSundayIrGenerator(
       } else {
         builder.add("%L %T.encode(%N)", if (throwing) "try" else "try!", PARAMETER_VALUES, parameter.name)
       }
+      if (delimiter != null) builder.add(")")
       if (idx < size - 1) {
         builder.add(",\n")
       }
@@ -6268,22 +6514,31 @@ class SwiftSundayIrGenerator(
   private fun GeneratedPayload.contentTypesCode(
     contentTypeParameter: GeneratedOperationParameter?,
     throwing: Boolean = false,
-  ): CodeBlock =
-    contentTypeParameter?.selectedContentTypesCode()
-      ?: explicitContentTypes(defaultMediaTypes)
-        ?.let { mediaTypes -> mediaTypesArray(mediaTypes, throwing = throwing) }
-      ?: CodeBlock.of("self.defaultContentTypes")
-
-  private fun GeneratedOperationParameter.selectedContentTypesCode(): CodeBlock? {
-    val enumModel =
-      type
-        .modelOrNull(apiIndex)
-        ?.takeIf { model -> model.kind == GeneratedModel.Kind.ENUM }
-        ?: return null
-    if (enumModel.values.filterIsInstance<String>().isEmpty()) {
-      return null
+  ): CodeBlock {
+    val defaults =
+      when {
+        mediaTypes.size > 1 ->
+          CodeBlock.of(
+            "self.defaultContentTypes.filter((%L as %T).contains(_:))",
+            mediaTypesArray(mediaTypes, throwing = throwing),
+            MEDIA_TYPE_ARRAY,
+          )
+        else ->
+          explicitContentTypes(defaultMediaTypes)?.let { mediaTypesArray(it, throwing = throwing) }
+            ?: CodeBlock.of("self.defaultContentTypes")
+      }
+    val parameter = contentTypeParameter ?: return defaults
+    val enum = parameter.type.modelOrNull(apiIndex)?.kind == GeneratedModel.Kind.ENUM
+    val string = parameter.type.kind == GeneratedTypeRef.Kind.SCALAR && parameter.type.name == "string"
+    if (!enum && !string) return defaults
+    if (parameter.isConstant) return mediaTypesArray(listOf(parameter.constantValue.toString()), throwing = throwing)
+    val raw = if (enum) ".rawValue" else ""
+    val attempt = if (throwing) "try" else "try!"
+    return if (parameter.isNullable) {
+      CodeBlock.of("%L %N.map { [try .init(valid: $0%L)] } ?? %L", attempt, parameter.name, raw, defaults)
+    } else {
+      CodeBlock.of("[%L .init(valid: %N%L)]", attempt, parameter.name, raw)
     }
-    return CodeBlock.of("[try .init(valid: %N.rawValue)]", name)
   }
 
   private fun GeneratedResponse?.acceptTypesCode(throwing: Boolean = false): CodeBlock =
@@ -7013,9 +7268,6 @@ class SwiftSundayIrGenerator(
 
   companion object {
 
-    private val ANY_PATCH_OP = DeclaredTypeName.typeName("$SUNDAY_MODULE.AnyPatchOp")
-    private val UPDATE_OP = DeclaredTypeName.typeName("$SUNDAY_MODULE.UpdateOp")
-    private val PATCH_OP = DeclaredTypeName.typeName("$SUNDAY_MODULE.PatchOp")
     private val asyncApiOperationMethods = setOf("PUBLISH", "SUBSCRIBE")
     private val baseProblemProperties = setOf("type", "title", "status", "detail", "instance")
     private val optionalBaseProblemProperties = setOf("title", "status", "detail", "instance")

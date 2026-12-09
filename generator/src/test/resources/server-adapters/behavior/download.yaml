@@ -1,0 +1,85 @@
+openapi: 3.1.0
+info: {title: Server behavior, version: '1'}
+x-sunday-apiId: craft
+paths:
+  /downloads/{downloadId}:
+    parameters:
+      - {in: path, name: downloadId, required: true, schema: {type: string}}
+    get:
+      x-sunday-service: Download
+      operationId: streamDownload
+      responses:
+        '200':
+          description: Raw file contents
+          x-sunday-streaming: server
+          content:
+            application/octet-stream: {schema: {type: string, format: binary}}
+    put:
+      x-sunday-service: Download
+      operationId: releaseDownload
+      responses:
+        '204': {description: Allow the producer to write its final bytes}
+  /downloads/{downloadId}/state:
+    parameters:
+      - {in: path, name: downloadId, required: true, schema: {type: string}}
+    get:
+      x-sunday-service: Download
+      operationId: downloadState
+      responses:
+        '200':
+          description: Current producer state
+          content:
+            application/json: {schema: {type: string}}
+  /protected-downloads/{downloadId}:
+    parameters:
+      - {in: path, name: downloadId, required: true, schema: {type: string}}
+    get:
+      x-sunday-service: PrivateDownload
+      security: [{ordersBearer: ["orders:read"]}]
+      operationId: downloadProtectedFile
+      parameters:
+        - {in: query, name: scenario, required: true, schema: {type: string}}
+      x-sunday-policy:
+        server:
+          retry: {maxRetries: 2, jitter: PT0S}
+      responses:
+        '200':
+          description: The authenticated caller's binary file
+          x-sunday-streaming: server
+          content:
+            application/octet-stream: {schema: {type: string, format: binary}}
+    put:
+      x-sunday-service: PrivateDownload
+      security: [{ordersBearer: ["orders:read"]}]
+      operationId: resumeProtectedDownload
+      responses:
+        '204': {description: Release the waiting producer}
+  /protected-downloads/{downloadId}/activity:
+    parameters:
+      - {in: path, name: downloadId, required: true, schema: {type: string}}
+    get:
+      x-sunday-service: PrivateDownload
+      security: [{ordersBearer: ["orders:read"]}]
+      operationId: protectedDownloadActivity
+      responses:
+        '200':
+          description: Delegate attempts and producer resource usage
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/ProtectedDownloadActivity'}}
+components:
+  securitySchemes:
+    ordersBearer:
+      type: http
+      scheme: bearer
+      x-sunday-security:
+        client: {provider: ordersBearer, flow: external}
+        server: {provider: orderReaders}
+  schemas:
+    ProtectedDownloadActivity:
+      type: object
+      required: [attempts, opened, active, outcome]
+      properties:
+        attempts: {type: integer}
+        opened: {type: integer}
+        active: {type: integer}
+        outcome: {type: string}

@@ -1,0 +1,91 @@
+openapi: 3.1.0
+info: {title: Server behavior, version: '1'}
+x-sunday-apiId: craft
+x-sunday-problemBaseUri: https://example.org/problems/
+x-sunday-problemTypes:
+  busy: {status: 503, title: Busy, detail: Try again}
+  refused: {status: 403, title: Refused, detail: Refused}
+paths:
+  /behavior/retry/{key}:
+    get:
+      operationId: retryWork
+      x-sunday-service: Work
+      parameters: [{$ref: '#/components/parameters/key'}, {$ref: '#/components/parameters/scenario'}]
+      x-sunday-problems: [busy, refused]
+      x-sunday-policy:
+        server:
+          timeout: PT0.2S
+          retry: {maxRetries: 1, jitter: PT0S, retryOn: [{problem: busy}, org.eclipse.microprofile.faulttolerance.exceptions.TimeoutException], abortOn: [{problem: refused}]}
+        profiles: {resilience: {server: {retry: {maxRetries: 2}}}}
+      responses: {'200': {$ref: '#/components/responses/count'}}
+  /behavior/timeout/{key}:
+    get:
+      operationId: timedWork
+      x-sunday-service: Work
+      parameters: [{$ref: '#/components/parameters/key'}, {$ref: '#/components/parameters/scenario'}]
+      x-sunday-policy: {server: {timeout: PT0.1S}}
+      responses: {'200': {$ref: '#/components/responses/count'}}
+  /behavior/limited/{key}:
+    x-sunday-policy: {server: {rateLimit: {value: 2, window: PT1S, type: ROLLING}}}
+    post:
+      operationId: independentQuota
+      x-sunday-policy: {server: {rateLimit: {value: 1}}}
+      x-sunday-service: Work
+      parameters: [{$ref: '#/components/parameters/key'}]
+      responses: {'200': {$ref: '#/components/responses/count'}}
+    put:
+      operationId: disabledQuota
+      x-sunday-service: Work
+      parameters: [{$ref: '#/components/parameters/key'}]
+      x-sunday-policy: {server: {rateLimit: false}}
+      responses: {'200': {$ref: '#/components/responses/count'}}
+    get:
+      operationId: limitedWork
+      x-sunday-service: Work
+      parameters: [{$ref: '#/components/parameters/key'}]
+      responses: {'200': {$ref: '#/components/responses/count'}}
+  /behavior/limited-retry/{key}:
+    get:
+      operationId: quotaWork
+      x-sunday-service: Work
+      parameters: [{$ref: '#/components/parameters/key'}]
+      x-sunday-problems: [busy]
+      x-sunday-policy:
+        server:
+          rateLimit: {value: 1, window: PT1S, type: FIXED}
+          retry: {maxRetries: 1, jitter: PT0S, retryOn: [{problem: busy}]}
+      responses: {'200': {$ref: '#/components/responses/count'}}
+  /behavior/breaker/{key}:
+    x-sunday-policy:
+      server: {circuitBreaker: {requestVolumeThreshold: 4, failureRatio: 0.75, delay: PT30S, successThreshold: 2}}
+      profiles: {resilience: {server: {circuitBreaker: {delay: PT1S}}}}
+    post:
+      operationId: independentBreaker
+      x-sunday-service: Work
+      parameters: [{$ref: '#/components/parameters/key'}]
+      responses: {'200': {$ref: '#/components/responses/count'}}
+    get:
+      operationId: guardedWork
+      x-sunday-service: Work
+      parameters: [{$ref: '#/components/parameters/key'}, {$ref: '#/components/parameters/scenario'}]
+      x-sunday-problems: [busy, refused]
+      x-sunday-policy:
+        server:
+          rateLimit: {value: 1000}
+          retry: {maxRetries: 1, jitter: PT0S, retryOn: [io.smallrye.faulttolerance.api.RateLimitException], abortOn: [org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException]}
+          circuitBreaker:
+            failOn: [{problem: busy}, {problem: refused}, io.smallrye.faulttolerance.api.RateLimitException]
+            skipOn: [{problem: refused}]
+      responses: {'200': {$ref: '#/components/responses/count'}}
+  /behavior/calls/{key}:
+    get:
+      operationId: calls
+      x-sunday-service: Work
+      parameters: [{$ref: '#/components/parameters/key'}]
+      responses: {'200': {$ref: '#/components/responses/count'}}
+components:
+  parameters:
+    key: {in: path, name: key, required: true, schema: {type: string}}
+    scenario: {in: query, name: scenario, required: true, schema: {type: string}}
+  responses:
+    count: {description: Delegate count, content: {application/json: {schema: {type: integer}}}}

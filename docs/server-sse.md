@@ -1,6 +1,14 @@
 # Server-sent event response modes
 
-Kotlin/JAX-RS server generation supports three SSE response representations. The default is `typed`.
+Kotlin/JAX-RS and Swift/Hummingbird support `typed` (default), `outbound-event`, and `raw` SSE responses.
+
+Swift/Hummingbird serves an HTTP-bound AsyncAPI 2 `subscribe` or AsyncAPI 3 `receive`
+operation as a `GET` returning `200 text/event-stream`. Each message payload becomes the
+delegate's event type. When an OpenAPI framing operation matches the same service and path,
+its HTTP parameters bind to the delegate alongside the AsyncAPI stream. The generated
+Swift client decodes the events into the shared model. [Live fixture](../integration-tests/swift-shared-models/README.md)
+
+For Swift delegate signatures and raw byte framing, see [Swift/Hummingbird output](output-selection.md#swift-hummingbird).
 The mode changes the server transport signature, not the event payload schema or generated client decoding.
 All client generators ignore this server setting in contracts, including composed contracts.
 The CLI rejects an explicitly supplied `-sse-response-mode` when generating clients.

@@ -24,15 +24,49 @@ internal fun nativeConstraintPaths(
   namespace: String,
   value: Any,
   mode: String,
-): Set<String> {
-  val classpath = requireNotNull(System.getProperty("sunday.validation.$namespace.classpath"))
-  val urls = classpath.split(File.pathSeparator).map { File(it).toURI().toURL() }.toTypedArray()
-  return URLClassLoader(urls, value.javaClass.classLoader).use { loader ->
-    val thread = Thread.currentThread()
-    val previous = thread.contextClassLoader
-    thread.contextClassLoader = loader
-    try {
-      val group = loader.loadClass("io.outfoxx.sunday.validation.$namespace.ModelMode$$mode")
+): Set<String> =
+  withProviderLoader(namespace) { loader ->
+    val group = value.javaClass.classLoader.loadClass("io.outfoxx.sunday.validation.$namespace.ModelMode$$mode")
+    val interpolator =
+      loader
+        .loadClass("org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator")
+        .getConstructor()
+        .newInstance()
+    if (namespace == "javax") {
+      javax.validation.Validation
+        .byDefaultProvider()
+        .configure()
+        .messageInterpolator(interpolator as javax.validation.MessageInterpolator)
+        .buildValidatorFactory()
+        .use { factory ->
+          factory.validator
+            .validate(value, group)
+            .map { it.propertyPath.toString() }
+            .toSet()
+        }
+    } else {
+      jakarta.validation.Validation
+        .byDefaultProvider()
+        .configure()
+        .messageInterpolator(interpolator as jakarta.validation.MessageInterpolator)
+        .buildValidatorFactory()
+        .use { factory ->
+          factory.validator
+            .validate(value, group)
+            .map { it.propertyPath.toString() }
+            .toSet()
+        }
+    }
+  }
+
+/** Binds the selected native provider before generated constructor adapters execute. */
+internal fun <T> withNativeBeanValidation(
+  namespace: String,
+  parent: ClassLoader,
+  block: () -> T,
+): T =
+  synchronized(NativeProviderLock) {
+    withProviderLoader(namespace) { loader ->
       val interpolator =
         loader
           .loadClass("org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator")
@@ -44,70 +78,41 @@ internal fun nativeConstraintPaths(
           .configure()
           .messageInterpolator(interpolator as javax.validation.MessageInterpolator)
           .buildValidatorFactory()
-          .use { factory ->
-            factory.validator
-              .validate(value, group)
-              .map { it.propertyPath.toString() }
-              .toSet()
-          }
+          .use { factory -> bindNativeValidator(namespace, parent, factory.validator, block) }
       } else {
         jakarta.validation.Validation
           .byDefaultProvider()
           .configure()
           .messageInterpolator(interpolator as jakarta.validation.MessageInterpolator)
           .buildValidatorFactory()
-          .use { factory ->
-            factory.validator
-              .validate(value, group)
-              .map { it.propertyPath.toString() }
-              .toSet()
-          }
+          .use { factory -> bindNativeValidator(namespace, parent, factory.validator, block) }
       }
-    } finally {
-      thread.contextClassLoader = previous
     }
   }
-}
 
-/** Binds the selected native provider before generated constructor adapters execute. */
-internal fun <T> withNativeBeanValidation(
-  namespace: String,
-  parent: ClassLoader,
-  block: () -> T,
-): T =
-  synchronized(NativeProviderLock) {
+// Each worker needs exactly two provider versions. Loading Hibernate per invocation retains
+// hundreds of classes per loader in metaspace even after the validator factory closes.
+private val providerLoaders =
+  listOf("javax", "jakarta").associateWith { namespace ->
     val classpath = requireNotNull(System.getProperty("sunday.validation.$namespace.classpath"))
     val urls = classpath.split(File.pathSeparator).map { File(it).toURI().toURL() }.toTypedArray()
-    URLClassLoader(urls, parent).use { loader ->
-      val thread = Thread.currentThread()
-      val previous = thread.contextClassLoader
-      thread.contextClassLoader = loader
-      try {
-        val interpolator =
-          loader
-            .loadClass("org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator")
-            .getConstructor()
-            .newInstance()
-        if (namespace == "javax") {
-          javax.validation.Validation
-            .byDefaultProvider()
-            .configure()
-            .messageInterpolator(interpolator as javax.validation.MessageInterpolator)
-            .buildValidatorFactory()
-            .use { factory -> bindNativeValidator(namespace, loader, factory.validator, block) }
-        } else {
-          jakarta.validation.Validation
-            .byDefaultProvider()
-            .configure()
-            .messageInterpolator(interpolator as jakarta.validation.MessageInterpolator)
-            .buildValidatorFactory()
-            .use { factory -> bindNativeValidator(namespace, loader, factory.validator, block) }
-        }
-      } finally {
-        thread.contextClassLoader = previous
-      }
-    }
+    URLClassLoader(urls, NativeBeanValidationExtension::class.java.classLoader)
   }
+
+private fun <T> withProviderLoader(
+  namespace: String,
+  block: (ClassLoader) -> T,
+): T {
+  val loader = providerLoaders.getValue(namespace)
+  val thread = Thread.currentThread()
+  val previous = thread.contextClassLoader
+  thread.contextClassLoader = loader
+  return try {
+    block(loader)
+  } finally {
+    thread.contextClassLoader = previous
+  }
+}
 
 private fun <T> bindNativeValidator(
   namespace: String,

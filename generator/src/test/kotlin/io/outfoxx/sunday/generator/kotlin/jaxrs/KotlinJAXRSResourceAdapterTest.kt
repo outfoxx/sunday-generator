@@ -44,6 +44,7 @@ import io.outfoxx.sunday.generator.kotlin.tools.compileTypes
 import io.outfoxx.sunday.generator.kotlin.tools.compileTypesResult
 import io.outfoxx.sunday.generator.tools.CompiledGeneratedSources
 import io.outfoxx.sunday.generator.tools.GeneratedCodeLanguage
+import io.outfoxx.sunday.generator.tools.ServerAdapterFixture
 import io.outfoxx.sunday.generator.tools.assertKotlinJaxrsSnapshot
 import io.outfoxx.sunday.generator.tools.kotlinPlacement
 import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
@@ -55,11 +56,21 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 
 @KotlinTest
 @OptIn(ExperimentalCompilerApi::class)
 class KotlinJAXRSResourceAdapterTest {
+
+  @ParameterizedTest
+  @ValueSource(strings = ["javax", "jakarta"])
+  fun `UUID wire validation compiles for standard JAX-RS resources`(target: String) {
+    val registry = registry(target)
+    val api = export("server-adapters/behavior/uuids.yaml")
+    KotlinJAXRSIrGenerator(api, registry, options(target)).generateServiceTypes()
+    assertEquals(KotlinCompilation.ExitCode.OK, compileTypes(registry.buildTypes()))
+  }
 
   @ParameterizedTest
   @ValueSource(strings = ["javax", "jakarta"])
@@ -292,18 +303,27 @@ class KotlinJAXRSResourceAdapterTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = ["raml", "openapi", "asyncapi", "composed"])
-  fun `all source frontends compile resource adapters`(kind: String) {
-    val paths =
-      when (kind) {
-        "raml" -> listOf("raml/resource-gen/req-mixed-params-inline-types.raml")
-        "openapi" -> listOf("openapi/ir/server-adapters.yaml")
-        "asyncapi" -> listOf("asyncapi/ir/server-adapters.yaml")
-        else -> listOf("openapi/ir/server-adapters.yaml", "asyncapi/ir/server-adapters.yaml")
-      }
+  @ValueSource(booleans = [false, true])
+  @Tag("requests")
+  fun `Quarkus upload delegates accept a stream while the resource owns the request`(coroutines: Boolean) {
+    val registry = registry("quarkus")
+    val api = export("server-adapters/behavior/transfer.yaml")
+    KotlinJAXRSIrGenerator(api, registry, options("quarkus", coroutines, reactiveResponseType = null))
+      .generateServiceTypes()
+    assertEquals(KotlinCompilation.ExitCode.OK, compileTypes(registry.buildTypes()))
+    assertTrue(source("TransferAPI").contains("body: Multi<Buffer>"))
+    val resource = source("TransferAPIResource")
+    assertTrue(resource.contains("@Context body: RoutingContext"), resource)
+    val drain = if (coroutines) "subscribeAsCompletionStage().await()" else "await().indefinitely()"
+    assertTrue(resource.contains(drain), resource)
+  }
+
+  @ParameterizedTest
+  @EnumSource(ServerAdapterFixture::class)
+  fun `all source frontends compile resource adapters`(fixture: ServerAdapterFixture) {
     listOf("javax", "jakarta", "quarkus").forEach { target ->
       val registry = registry(target)
-      KotlinJAXRSIrGenerator(export(*paths.toTypedArray()), registry, options(target)).generateServiceTypes()
+      KotlinJAXRSIrGenerator(export(*fixture.paths), registry, options(target)).generateServiceTypes()
       val types = registry.buildTypes()
       assertEquals(KotlinCompilation.ExitCode.OK, compileTypes(types))
       assertTrue(types.keys.any { it.simpleName.endsWith("Resource") })
@@ -366,10 +386,11 @@ class KotlinJAXRSResourceAdapterTest {
     coroutines: Boolean = false,
     aggregate: Boolean = false,
     adapters: Boolean = true,
+    reactiveResponseType: String? = "io.reactivex.rxjava3.core.Single",
   ) = KotlinJAXRSOptions(
     coroutineFlowMethods = coroutines,
     coroutineServiceMethods = coroutines,
-    reactiveResponseType = "io.reactivex.rxjava3.core.Single",
+    reactiveResponseType = reactiveResponseType,
     explicitSecurityParameters = false,
     baseUriMode = null,
     alwaysUseResponseReturn = false,

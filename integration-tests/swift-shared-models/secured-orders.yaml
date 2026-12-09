@@ -1,0 +1,74 @@
+openapi: 3.1.0
+info: {title: Secured Orders, version: '1'}
+x-sunday-apiId: secured-orders
+x-sunday-placement:
+  swift:
+    module: OrdersModels
+    client: {services: {module: OrdersClient}}
+    server: {services: {module: OrdersServer}}
+security: [{ordersBearer: ['orders:read']}]
+paths:
+  /public-order:
+    get:
+      tags: [Catalog]
+      operationId: publicOrder
+      security: []
+      responses:
+        '200':
+          description: Public order
+          content:
+            application/json:
+              schema: {$ref: 'orders.yaml#/components/schemas/Order'}
+  /orders/{orderId}:
+    get:
+      tags: [Protected]
+      operationId: readOrder
+      parameters:
+        - {in: path, name: orderId, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: Order for the authenticated reader
+          content:
+            application/json:
+              schema: {$ref: 'orders.yaml#/components/schemas/Order'}
+  /protected-downloads/{downloadId}:
+    parameters:
+      - {in: path, name: downloadId, required: true, schema: {type: string}}
+    get:
+      tags: [Protected]
+      operationId: downloadProtectedFile
+      parameters:
+        - {in: query, name: scenario, required: true, schema: {type: string}}
+      x-sunday-policy:
+        server:
+          retry: {maxRetries: 2, jitter: PT0S}
+      responses:
+        '200':
+          description: The authenticated caller's binary file
+          x-sunday-streaming: server
+          content:
+            application/octet-stream: {schema: {type: string, format: binary}}
+    put:
+      tags: [Protected]
+      operationId: resumeProtectedDownload
+      responses:
+        '204': {description: Release the waiting producer}
+  /protected-downloads/{downloadId}/activity:
+    parameters:
+      - {in: path, name: downloadId, required: true, schema: {type: string}}
+    get:
+      tags: [Protected]
+      operationId: protectedDownloadActivity
+      responses:
+        '200':
+          description: Delegate attempts and producer resource usage
+          content:
+            application/json: {schema: {$ref: 'orders.yaml#/components/schemas/ProtectedDownloadActivity'}}
+components:
+  securitySchemes:
+    ordersBearer:
+      type: http
+      scheme: bearer
+      x-sunday-security:
+        client: {provider: ordersBearer, flow: external}
+        server: {provider: orderReaders}
