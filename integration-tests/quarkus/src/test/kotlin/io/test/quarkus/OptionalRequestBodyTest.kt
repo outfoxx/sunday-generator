@@ -22,6 +22,8 @@ import io.quarkus.test.junit.QuarkusTest
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -58,14 +60,15 @@ class OptionalRequestBodyTest {
     }
   }
 
-  @Test
-  fun `unread chunked uploads enforce the size limit before returning the coroutine response`() {
+  @ParameterizedTest
+  @ValueSource(strings = ["/native/unreadUpload", "/uploads/reactive", "/uploads/reactive?consume=true"])
+  fun `chunked uploads enforce the limit before coroutine and reactive responses complete`(path: String) {
     val limit = 2 * 1024 * 1024
     HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build().use { client ->
       for ((size, expected) in listOf(limit to 204, limit + 1 to 413)) {
         val request =
           HttpRequest
-            .newBuilder(baseUri.resolve("/native/unreadUpload"))
+            .newBuilder(baseUri.resolve(path))
             .timeout(Duration.ofSeconds(10))
             .header("Content-Type", "application/octet-stream")
             .POST(HttpRequest.BodyPublishers.ofInputStream { ByteArray(size).inputStream() })

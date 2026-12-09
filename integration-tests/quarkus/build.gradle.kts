@@ -235,6 +235,19 @@ val generateUploadApi by tasks.registering(JavaExec::class) {
   )
 }
 
+val generateReactiveUploadApi by tasks.registering(JavaExec::class) {
+  val contract = layout.projectDirectory.file("src/main/openapi/reactive-upload.yaml")
+  val placement = layout.projectDirectory.file("src/main/placement/io.test.quarkus.uploads.yaml")
+  val output = layout.buildDirectory.dir("generated/reactive-uploads")
+  inputs.files(contract, placement)
+  outputs.dir(output)
+  classpath = generator
+  mainClass.set("io.outfoxx.sunday.generator.MainKt")
+  args("kotlin/jaxrs", "-mode", "server", "-resource-adapters", "-quarkus", "-reactive", "io.smallrye.mutiny.Uni")
+  args("-service-suffix", "ReactiveUploadsAPI", "--placement-config", placement.asFile, "-out", output.get().asFile)
+  args(contract.asFile)
+}
+
 val validationSources = layout.buildDirectory.dir("generated/validation")
 val validationContract =
   rootProject.layout.projectDirectory.file("generator/src/test/resources/openapi/ir/cascaded-validation.yaml")
@@ -512,6 +525,7 @@ kotlin.sourceSets.main {
   kotlin.srcDir(generateFreeformModelApi)
   kotlin.srcDir(generateValidationApi)
   kotlin.srcDir(generateUploadApi)
+  kotlin.srcDir(generateReactiveUploadApi)
   kotlin.srcDir(generateBehaviorApi)
   kotlin.srcDir(generateApi)
   kotlin.srcDir(generateSecuredApi)
@@ -531,7 +545,7 @@ tasks.compileKotlin {
   dependsOn(generateClosedModelApi)
   dependsOn(generateFreeformModelApi)
   dependsOn(generateValidationApi)
-  dependsOn(generateUploadApi)
+  dependsOn(generateUploadApi, generateReactiveUploadApi)
   dependsOn(generateAsyncApi, generateSelectedApi)
   dependsOn(generateApi, generateSecuredApi, generateZanzibarApi)
 }

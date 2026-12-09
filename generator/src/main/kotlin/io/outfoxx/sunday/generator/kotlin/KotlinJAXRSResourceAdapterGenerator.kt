@@ -36,6 +36,7 @@ import io.outfoxx.sunday.generator.ir.emit.GeneratedEndpointPolicy
 import io.outfoxx.sunday.generator.kotlin.utils.BeanValidationTypes
 import io.outfoxx.sunday.generator.kotlin.utils.JaxRsTypes
 import io.outfoxx.sunday.generator.kotlin.utils.MULTI
+import io.outfoxx.sunday.generator.kotlin.utils.UNI
 import io.outfoxx.sunday.generator.kotlin.utils.VERTX_MUTINY_BUFFER
 import io.outfoxx.sunday.generator.kotlin.utils.addAnnotation
 
@@ -187,6 +188,7 @@ internal class KotlinJAXRSResourceAdapterGenerator(
     val body = names.newName("upload")
     val retry = function.annotations.any { it.typeName.toString() == "org.eclipse.microprofile.faulttolerance.Retry" }
     val failureKey = "sunday.upload.failure." + function.name
+    val failure = names.newName("failure")
     // With a JAX-RS entity parameter the request is collected before the resource sees its first byte.
     endpoint.parameters[function.parameters.indexOf(upload)] =
       ParameterSpec
@@ -248,12 +250,35 @@ internal class KotlinJAXRSResourceAdapterGenerator(
         awaitCompletion,
       )
       endpoint.addStatement("return %N", result)
+    } else if (resultType == UNI) {
+      endpoint.addCode(
+        "return this.delegate.%N(%L).onItem().call { _ ->\n" +
+          "  if (%N != null && !%N.get()) %N.collect().last()\n" +
+          "  else %T.createFrom().voidItem()\n" +
+          "}",
+        function.name,
+        delegateArguments,
+        maximum,
+        subscribed,
+        body,
+        UNI,
+      )
+      if (retry) {
+        endpoint.addCode(
+          ".onFailure().invoke { %N ->\n  if (%N.get()) %N.put(%S, %N)\n}",
+          failure,
+          subscribed,
+          upload.name,
+          failureKey,
+          failure,
+        )
+      }
+      endpoint.addCode("\n")
     } else {
       endpoint.addStatement(delegateCall(function), function.name, delegateArguments)
     }
     if (retry) {
       // SmallRye can re-enter the method. Once subscribed, the request body cannot be replayed.
-      val failure = names.newName("failure")
       endpoint.nextControlFlow("catch (%N: Throwable)", failure)
       endpoint.addStatement("if (%N.get()) %N.put(%S, %N)", subscribed, upload.name, failureKey, failure)
       endpoint.addStatement("throw %N", failure)

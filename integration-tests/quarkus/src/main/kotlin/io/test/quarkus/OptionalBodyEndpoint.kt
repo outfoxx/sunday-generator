@@ -17,16 +17,20 @@
 package io.test.quarkus
 
 import io.smallrye.mutiny.Multi
+import io.smallrye.mutiny.Uni
 import io.test.quarkus.optional.server.API
+import io.test.quarkus.uploads.ReactiveUploadsAPI
 import io.vertx.mutiny.core.buffer.Buffer
 import jakarta.inject.Singleton
 import org.jboss.resteasy.reactive.RestResponse
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Records optional body delivery through generated coroutine resource adapters. */
+/** Records body delivery through generated coroutine and reactive resource adapters. */
 @Singleton
-class OptionalBodyEndpoint : API {
+class OptionalBodyEndpoint :
+  API,
+  ReactiveUploadsAPI {
   /** Number of calls accepted by transport and validation. */
   val calls = AtomicInteger()
 
@@ -48,6 +52,18 @@ class OptionalBodyEndpoint : API {
   override suspend fun unreadUpload(body: Multi<Buffer>): RestResponse<Unit> {
     calls.incrementAndGet()
     return RestResponse.noContent()
+  }
+
+  override fun reactiveUpload(
+    consume: Boolean,
+    body: Multi<Buffer>,
+  ): Uni<RestResponse<Unit>> {
+    calls.incrementAndGet()
+    return if (consume) {
+      body.collect().last().replaceWith(RestResponse.noContent<Unit>())
+    } else {
+      Uni.createFrom().item(RestResponse.noContent())
+    }
   }
 
   private fun accepted(body: io.test.quarkus.optional.server.OptionalInput?): RestResponse<Unit> {
