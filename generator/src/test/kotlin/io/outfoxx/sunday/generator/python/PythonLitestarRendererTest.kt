@@ -40,6 +40,70 @@ import org.junit.jupiter.api.Test
 class PythonLitestarRendererTest : PythonTest() {
 
   @Test
+  fun `formatted parameters validate the wire string before delegate conversion`(compiler: PythonCompiler) {
+    val service =
+      GeneratedService(
+        "Items",
+        operations =
+          listOf(
+            GeneratedOperation(
+              "lookup",
+              "GET",
+              "/items/{id}",
+              parameters =
+                listOf(
+                  GeneratedParameter(
+                    "id",
+                    GeneratedParameter.Location.PATH,
+                    GeneratedTypeRef.scalar("string", format = "uuid"),
+                    required = true,
+                    validation = mapOf("minLength" to "36", "maxLength" to "36", "pattern" to "^[A-F]"),
+                  ),
+                  GeneratedParameter(
+                    "day",
+                    GeneratedParameter.Location.QUERY,
+                    GeneratedTypeRef.scalar("string", format = "date"),
+                    defaultValue = "2026-12-08",
+                    validation = mapOf("pattern" to "^2026-"),
+                  ),
+                ),
+              responses = listOf(GeneratedResponse(status = 204)),
+            ),
+          ),
+      )
+    assertTrue(
+      compileModules(
+        compiler,
+        listOf(PythonModuleBuilder("api/__init__.py").build(), PythonLitestarRenderer("api").renderService(service)),
+        smokeCode =
+          """
+          from datetime import date
+          from uuid import UUID
+          from litestar import Litestar
+          from litestar.testing import TestClient
+          from api.items_server import create_items_router
+
+          calls = []
+          class Delegate:
+              async def lookup(self, id, day):
+                  calls.append((id, day))
+
+          identifier = "ABCDEFAB-1234-1234-1234-123456789ABC"
+          with TestClient(Litestar([create_items_router(Delegate())])) as client:
+              for suffix in ["", "?day=2026-12-09"]:
+                  response = client.get(f"/items/{identifier}{suffix}")
+                  assert response.status_code == 204, response.text
+              for path in [identifier.lower(), identifier.replace("-", ""), "A" * 36,
+                           identifier + "?day=2025-12-08", identifier + "?day=2026-02-30"]:
+                  response = client.get("/items/" + path)
+                  assert response.status_code == 400, response.text
+          assert calls == [(UUID(identifier), date(2026, 12, 8)), (UUID(identifier), date(2026, 12, 9))], calls
+          """.trimIndent(),
+      ),
+    )
+  }
+
+  @Test
   fun `generates litestar server stub for first operation`(compiler: PythonCompiler) {
     val initModule = PythonModuleBuilder("turnpost_api/__init__.py").build()
     val modelsModule =

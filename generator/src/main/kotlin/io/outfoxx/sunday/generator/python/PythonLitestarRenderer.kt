@@ -90,14 +90,14 @@ class PythonLitestarRenderer(
       service.operations.forEach { operation ->
         operation.parameters.forEach { parameter ->
           val type = parameter.renderParameterType(optional = !parameter.required)
+          val adapterName = operation.nominalAdapterName(parameter)
           module.addCode(
             PythonCodeBlock.of(
-              "%L: %T[%C] = %T(%C)",
-              operation.nominalAdapterName(parameter),
+              "%L: %T[%C] = %C",
+              adapterName,
               PythonSymbol("pydantic", "TypeAdapter"),
               type,
-              PythonSymbol("pydantic", "TypeAdapter"),
-              parameter.renderParameterType(optional = !parameter.required, validate = true),
+              parameter.renderParameterAdapter(),
             ),
           )
           if (parameter.defaultValue != null) {
@@ -105,7 +105,7 @@ class PythonLitestarRenderer(
               PythonCodeBlock.of(
                 "%L = %L.validate_python(%C)",
                 operation.nominalDefaultName(parameter),
-                operation.nominalAdapterName(parameter),
+                adapterName,
                 parameter.renderDefaultValue(),
               ),
             )
@@ -603,7 +603,44 @@ class PythonLitestarRenderer(
         mediaType.equals("text/yaml", ignoreCase = true)
     } == true
 
-  private fun GeneratedParameter.nominalWireType(): GeneratedTypeRef? {
+  private fun GeneratedParameter.renderParameterAdapter(): PythonCodeBlock {
+    val adapter = PythonSymbol("pydantic", "TypeAdapter")
+    if (!validatesFormattedString()) {
+      return PythonCodeBlock.of("%T(%C)", adapter, renderParameterType(optional = !required, validate = true))
+    }
+
+    val wire = modelProperties.renderValidatedType(PythonCodeBlock.of("str"), validation, "parameter '$name'", type)
+    return PythonCodeBlock.of(
+      """
+      %T(
+          %T[
+              %C,
+              %T(
+                  %T(
+                      %C,
+                  ).validate_python,
+              ),
+          ]%L,
+      )
+      """.trimIndent(),
+      adapter,
+      PythonSymbol("typing", "Annotated"),
+      type.renderServerPythonType(nullable = false),
+      PythonSymbol("pydantic", "BeforeValidator"),
+      adapter,
+      wire,
+      if (!required || type.nullable) "\n    | None" else "",
+    )
+  }
+
+  private fun GeneratedParameter.validatesFormattedString(): Boolean =
+    type.kind == GeneratedTypeRef.Kind.SCALAR &&
+      (type.name != "string" || !type.format.isNullOrBlank()) &&
+      validation.keys.any { it in setOf("minLength", "maxLength", "pattern") }
+
+  private fun GeneratedParameter.handlerWireType(): GeneratedTypeRef? {
+    // Litestar must preserve the original spelling until string constraints have been checked.
+    if (validatesFormattedString()) return GeneratedTypeRef.scalar("string", nullable = type.nullable)
     val model = apiIndex?.modelOrNull(type) ?: return null
     return when {
       model.nominal -> nominalTypes.scalar(model).type
@@ -642,7 +679,7 @@ class PythonLitestarRenderer(
       "        %L: %T[%C],",
       name.pythonIdentifierName,
       PythonSymbol("litestar.params", "FromPath"),
-      (nominalWireType() ?: type).renderServerPythonType(nullable = false),
+      (handlerWireType() ?: type).renderServerPythonType(nullable = false),
     )
 
   private fun GeneratedParameter.renderHandlerParameter(operation: GeneratedOperation): PythonCodeBlock {
@@ -655,7 +692,7 @@ class PythonLitestarRenderer(
       }
     val type =
       copy(
-        type = nominalWireType() ?: type,
+        type = handlerWireType() ?: type,
       ).renderParameterType(optional = !required || hasCollectionDefault())
     val defaultValue =
       if (hasCollectionDefault()) {
@@ -664,7 +701,7 @@ class PythonLitestarRenderer(
         PythonCodeBlock.of(
           "",
         )
-      } else if (hasTypedDefault() && nominalWireType() == null) {
+      } else if (hasTypedDefault() && handlerWireType() == null) {
         PythonCodeBlock.of(" = %L", operation.nominalDefaultName(this))
       } else {
         PythonCodeBlock.of(" = %C", renderDefaultValue())
@@ -818,10 +855,11 @@ class PythonLitestarRenderer(
   private fun GeneratedOperation.litestarPath(): String {
     var result = path
     routeParameters().forEach { parameter ->
+      val pathType = if (parameter.validatesFormattedString()) "str" else parameter.type.litestarPathType()
       result =
         result.replace(
           "{${parameter.wireName()}}",
-          "{${parameter.name.pythonIdentifierName}:${parameter.type.litestarPathType()}}",
+          "{${parameter.name.pythonIdentifierName}:$pathType}",
         )
     }
     return result
