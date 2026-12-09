@@ -71,6 +71,14 @@ class PythonScalarAdapterTest : PythonTest() {
           async def check_names():
               item = Item(itemName="valid", compile="É5(?=", bracket="[x", code="Abc\n")
               assert (item.compile, item.bracket, item.code) == ("É5(?=", "[x", "Abc\n")
+              Item(itemName="valid", compile="É", members="]É(?=", nonmembers="42")
+              for field, value in [("members", "42"), ("nonmembers", "]")]:
+                  try:
+                      Item.model_validate({"itemName": "valid", "compile": "É", field: value})
+                  except ValidationError as error:
+                      assert error.errors()[0]["loc"] == (field,)
+                  else:
+                      raise AssertionError(f"{field} accepted {value!r}")
               async with HttpxTransport(base_url="https://example.test") as transport:
                   client = ItemsClient(transport)
                   for name in ["report.txt", ".hidden", "..."]:

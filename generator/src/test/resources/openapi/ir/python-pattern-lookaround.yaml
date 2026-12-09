@@ -34,6 +34,12 @@ components:
         bracket:
           type: string
           pattern: '^[a[](?=x)x$'
+        members:
+          type: string
+          pattern: '^[]\p{L}(?=]+$'
+        nonmembers:
+          type: string
+          pattern: '^[^]\p{L}(?=]+$'
         code:
           type: string
           pattern: '^(?=.*[A-Z])[A-Za-z0-9]+$'

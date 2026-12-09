@@ -114,7 +114,13 @@ private fun String.containsLookaround(nestedClasses: Boolean = true): Boolean {
   while (index < length) {
     when (this[index]) {
       '\\' -> index++
-      '[' -> if (nestedClasses || classDepth == 0) classDepth++
+      '[' ->
+        if (nestedClasses || classDepth == 0) {
+          classDepth++
+          // A leading ']' is a literal member, including after class negation.
+          if (getOrNull(index + 1) == '^') index++
+          if (getOrNull(index + 1) == ']') index++
+        }
       ']' -> if (classDepth > 0) classDepth--
       '(' -> if (classDepth == 0 && lookaroundPrefixes.any { startsWith(it, index) }) return true
     }
