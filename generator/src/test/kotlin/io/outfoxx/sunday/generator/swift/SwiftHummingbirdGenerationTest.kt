@@ -19,6 +19,8 @@ package io.outfoxx.sunday.generator.swift
 import io.outfoxx.sunday.generator.GenerationException
 import io.outfoxx.sunday.generator.GenerationMode
 import io.outfoxx.sunday.generator.ir.GeneratedApi
+import io.outfoxx.sunday.generator.ir.GeneratedApiIrExporter
+import io.outfoxx.sunday.generator.ir.GeneratedApiIrOptions
 import io.outfoxx.sunday.generator.ir.GeneratedAuth
 import io.outfoxx.sunday.generator.ir.GeneratedExceptionRef
 import io.outfoxx.sunday.generator.ir.GeneratedHttpStatusRange
@@ -311,6 +313,32 @@ class SwiftHummingbirdGenerationTest {
         generate(operation.copy(streaming = stream, responses = listOf(response)), models = models)
       }
     assertTrue(failure.message.orEmpty().contains("Duplicate SSE event name 'update'"))
+  }
+
+  @Test
+  fun `rejects unsupported multipart encodings with an operation diagnostic`() {
+    val contract = requireNotNull(javaClass.getResource("/server-adapters/behavior/forms.yaml"))
+    val api =
+      GeneratedApiIrExporter(
+        GeneratedApiIrOptions(generationMode = GenerationMode.Server),
+      ).export(listOf(contract.toURI()))
+    val upload = api.services.flatMap { it.operations }.single { it.id == "submitParts" }
+    val body = requireNotNull(upload.requestBody)
+    val invalid =
+      listOf(
+        mapOf("unknown" to mapOf("contentType" to "text/plain")) to "undeclared field",
+        mapOf("file" to mapOf("style" to "form")) to "custom part encoding",
+        mapOf("file" to mapOf("contentType" to "image/*")) to "non-concrete part content type",
+        mapOf("details" to mapOf("contentType" to "text/plain")) to "non-JSON object encoding",
+      )
+    for ((encoding, diagnostic) in invalid) {
+      val failure =
+        assertThrows(GenerationException::class.java) {
+          generate(upload.copy(requestBody = body.copy(multipartEncoding = encoding)), models = api.models)
+        }
+      assertTrue(failure.message.orEmpty().contains(diagnostic), failure.message)
+      assertTrue(failure.message.orEmpty().contains(upload.id), failure.message)
+    }
   }
 
   private fun generate(

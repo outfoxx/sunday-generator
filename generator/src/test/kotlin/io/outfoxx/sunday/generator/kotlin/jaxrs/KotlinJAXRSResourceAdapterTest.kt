@@ -294,6 +294,22 @@ class KotlinJAXRSResourceAdapterTest {
   }
 
   @ParameterizedTest
+  @ValueSource(booleans = [false, true])
+  @Tag("requests")
+  fun `Quarkus upload delegates accept a stream while the resource owns the request`(coroutines: Boolean) {
+    val registry = registry("quarkus")
+    val api = export("server-adapters/behavior/transfer.yaml")
+    KotlinJAXRSIrGenerator(api, registry, options("quarkus", coroutines, reactiveResponseType = null))
+      .generateServiceTypes()
+    assertEquals(KotlinCompilation.ExitCode.OK, compileTypes(registry.buildTypes()))
+    assertTrue(source("TransferAPI").contains("body: Multi<Buffer>"))
+    val resource = source("TransferAPIResource")
+    assertTrue(resource.contains("@Context body: RoutingContext"), resource)
+    val drain = if (coroutines) "subscribeAsCompletionStage().await()" else "await().indefinitely()"
+    assertTrue(resource.contains(drain), resource)
+  }
+
+  @ParameterizedTest
   @EnumSource(ServerAdapterFixture::class)
   fun `all source frontends compile resource adapters`(fixture: ServerAdapterFixture) {
     listOf("javax", "jakarta", "quarkus").forEach { target ->
@@ -361,10 +377,11 @@ class KotlinJAXRSResourceAdapterTest {
     coroutines: Boolean = false,
     aggregate: Boolean = false,
     adapters: Boolean = true,
+    reactiveResponseType: String? = "io.reactivex.rxjava3.core.Single",
   ) = KotlinJAXRSOptions(
     coroutineFlowMethods = coroutines,
     coroutineServiceMethods = coroutines,
-    reactiveResponseType = "io.reactivex.rxjava3.core.Single",
+    reactiveResponseType = reactiveResponseType,
     explicitSecurityParameters = false,
     baseUriMode = null,
     alwaysUseResponseReturn = false,

@@ -1,0 +1,44 @@
+openapi: 3.1.0
+info: {title: Form bindings, version: '1'}
+paths:
+  /form:
+    post:
+      operationId: submitForm
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded: {schema: {$ref: '#/components/schemas/Details'}}
+      responses:
+        '200': {description: Decoded fields, content: {application/json: {schema: {$ref: '#/components/schemas/Details'}}}}
+  /multipart:
+    post:
+      operationId: submitParts
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/Upload'}
+            encoding:
+              file: {contentType: application/octet-stream}
+              details: {contentType: application/vnd.details+json}
+      responses:
+        '200': {description: Decoded fields, content: {text/plain: {schema: {type: string}}}}
+components:
+  schemas:
+    Details:
+      type: object
+      required: [active, count, labels]
+      properties:
+        active: {type: boolean}
+        count: {type: integer}
+        labels: {type: array, items: {type: string}}
+    Upload:
+      type: object
+      additionalProperties: false
+      required: [file, details, label, count, active]
+      properties:
+        file: {type: string, format: binary}
+        details: {$ref: '#/components/schemas/Details'}
+        label: {type: array, items: {type: string}}
+        count: {type: integer}
+        active: {type: boolean}

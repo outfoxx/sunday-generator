@@ -29,6 +29,7 @@ import io.outfoxx.sunday.generator.tools.ServerAdapterFixture
 import io.outfoxx.sunday.test.extensions.RequiresHummingbird
 import io.outfoxx.sunday.test.extensions.ResourceExtension
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -104,6 +105,15 @@ class SwiftServerAdapterTest {
     } finally {
       scripts.forEach { Files.deleteIfExists(compiler.workDir.resolve(it)) }
     }
+  }
+
+  @Test
+  fun `form and multipart requests decode typed fields`(compiler: SwiftCompiler) {
+    val folder = "server-adapters/behavior"
+    generate(compiler, listOf("$folder/forms.yaml"))
+    Files.createDirectories(compiler.testsDir)
+    Files.copy(Path.of(ResourceExtension.get("$folder/Forms.swift")), compiler.testsDir.resolve("Forms.swift"))
+    assertTrue(compileAndTestGeneratedFiles(compiler))
   }
 
   private fun generate(
