@@ -29,7 +29,6 @@ import io.outfoxx.sunday.generator.tools.ServerAdapterFixture
 import io.outfoxx.sunday.test.extensions.RequiresHummingbird
 import io.outfoxx.sunday.test.extensions.ResourceExtension
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -107,12 +106,16 @@ class SwiftServerAdapterTest {
     }
   }
 
-  @Test
-  fun `form and multipart requests decode typed fields`(compiler: SwiftCompiler) {
+  @ParameterizedTest
+  @ValueSource(strings = ["Forms", "UUIDs"])
+  fun `generated routes decode typed request values`(
+    suite: String,
+    compiler: SwiftCompiler,
+  ) {
     val folder = "server-adapters/behavior"
-    generate(compiler, listOf("$folder/forms.yaml"))
+    generate(compiler, listOf("$folder/${suite.lowercase()}.yaml"))
     Files.createDirectories(compiler.testsDir)
-    Files.copy(Path.of(ResourceExtension.get("$folder/Forms.swift")), compiler.testsDir.resolve("Forms.swift"))
+    Files.copy(Path.of(ResourceExtension.get("$folder/$suite.swift")), compiler.testsDir.resolve("$suite.swift"))
     assertTrue(compileAndTestGeneratedFiles(compiler))
   }
 

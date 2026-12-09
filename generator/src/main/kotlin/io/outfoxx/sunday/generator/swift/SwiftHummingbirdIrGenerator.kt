@@ -278,8 +278,7 @@ internal class SwiftHummingbirdIrGenerator(
       val optional =
         parameter.location != GeneratedParameter.Location.PATH && parameter.isNullableParameter(GenerationMode.Server)
       signature.addParameter(argument, if (optional) type.makeOptional() else type)
-      bindings.addStatement("let arg%L = %L", i, parameterBinding(op, parameter))
-      index.swiftParameterValidation(parameter, "arg$i", optional, readerType)?.let(bindings::add)
+      bindings.bindParameter(op, parameter, i, optional)
       validation(parameter.type.copy(nullable = optional), "request")?.let { check ->
         bindings.add("try %T.validate(arg%L, using: %L)\n", readerType, i, check)
       }
@@ -529,6 +528,39 @@ internal class SwiftHummingbirdIrGenerator(
     val definition = definitions.singleOrNull() ?: return swiftType(schemas.single())
     if (definition.strategy == GeneratedProblem.Strategy.PAYLOAD) unsupported("payload-only $policy Problem '$name'")
     return problemType(definition)
+  }
+
+  private fun CodeBlock.Builder.bindParameter(
+    op: GeneratedOperation,
+    parameter: GeneratedParameter,
+    position: Int,
+    optional: Boolean,
+  ) {
+    val argument = "arg$position"
+    val constraints = index.swiftParameterValidation(parameter, argument, optional, readerType)
+    if (constraints == null || parameter.type.kind != GeneratedTypeRef.Kind.SCALAR || parameter.type.format != "uuid") {
+      addStatement("let %L = %L", argument, parameterBinding(op, parameter))
+      constraints?.let(::add)
+      return
+    }
+
+    // Foundation normalizes the spelling of a UUID, so string facets must see the decoded wire text.
+    // Check the contract default as a UUID before emitting it as a string fallback.
+    parameter.defaultValue?.let { defaultLiteral(it, parameter.type) }
+    val wire = parameter.copy(type = parameter.type.copy(format = null))
+    val raw = "raw$position"
+    addStatement("let %L = %L", raw, parameterBinding(op, wire))
+    if (optional) add("let %L = try %L.map { text in\n%>", argument, raw)
+    val text = if (optional) "text" else raw
+    index.swiftParameterValidation(wire, text, false, readerType)?.let(::add)
+    addStatement(
+      "guard let %L = %T(uuidString: %L) else { throw %T(.badRequest) }",
+      if (optional) "uuid" else argument,
+      swiftType(parameter.type).makeNonOptional(),
+      text,
+      DeclaredTypeName("Hummingbird", "HTTPError"),
+    )
+    if (optional) add("return uuid\n%<}\n")
   }
 
   private fun parameterBinding(
