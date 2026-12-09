@@ -108,19 +108,20 @@ internal fun GeneratedModelProperties.renderFieldConstraints(
 
 private val lookaroundPrefixes = listOf("(?=", "(?!", "(?<=", "(?<!")
 
-private fun String.containsLookaround(): Boolean {
-  var inCharacterClass = false
+private fun String.containsLookaround(nestedClasses: Boolean = true): Boolean {
+  var classDepth = 0
   var index = 0
   while (index < length) {
     when (this[index]) {
       '\\' -> index++
-      '[' -> inCharacterClass = true
-      ']' -> inCharacterClass = false
-      '(' -> if (!inCharacterClass && lookaroundPrefixes.any { startsWith(it, index) }) return true
+      '[' -> if (nestedClasses || classDepth == 0) classDepth++
+      ']' -> if (classDepth > 0) classDepth--
+      '(' -> if (classDepth == 0 && lookaroundPrefixes.any { startsWith(it, index) }) return true
     }
     index++
   }
-  return false
+  // An unbalanced Rust class can be a valid Python class containing a literal '[' (e.g. [a[]).
+  return nestedClasses && classDepth > 0 && containsLookaround(nestedClasses = false)
 }
 
 private fun String.renderExclusiveConstraint(

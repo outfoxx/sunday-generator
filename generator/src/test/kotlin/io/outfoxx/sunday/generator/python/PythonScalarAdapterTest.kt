@@ -69,13 +69,15 @@ class PythonScalarAdapterTest : PythonTest() {
           from item_api.models import Item
 
           async def check_names():
+              item = Item(itemName="valid", compile="É5(?=", bracket="[x", code="Abc\n")
+              assert (item.compile, item.bracket, item.code) == ("É5(?=", "[x", "Abc\n")
               async with HttpxTransport(base_url="https://example.test") as transport:
                   client = ItemsClient(transport)
                   for name in ["report.txt", ".hidden", "..."]:
                       assert Item(itemName=name, compile="É").item_name == name
                       request = await client.get_item(name).transport_request()
                       assert request.url.path == "/items/" + name
-                  for name in [".", "..", "a/b", "", "x" * 101]:
+                  for name in [".", "..", ".\n", "a/b", "", "x" * 101]:
                       try:
                           Item(itemName=name, compile="É")
                       except ValidationError as error:

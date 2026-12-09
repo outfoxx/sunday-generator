@@ -29,6 +29,12 @@ components:
       properties:
         compile:
           type: string
-          # The class contains literal look-ahead punctuation and needs Rust's Unicode properties.
-          pattern: '^[\p{L}(?=]+$'
+          # Rust treats the look-ahead punctuation after the nested class as literal characters.
+          pattern: '^[\p{L}[0-9](?=]+$'
+        bracket:
+          type: string
+          pattern: '^[a[](?=x)x$'
+        code:
+          type: string
+          pattern: '^(?=.*[A-Z])[A-Za-z0-9]+$'
         itemName: {$ref: '#/components/schemas/ItemName'}
