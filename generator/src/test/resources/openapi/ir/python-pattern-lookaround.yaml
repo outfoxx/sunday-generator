@@ -43,4 +43,16 @@ components:
         code:
           type: string
           pattern: '^(?=.*[A-Z])[A-Za-z0-9]+$'
+        letters:
+          type: string
+          pattern: |
+            (?x)^\p{L}+$ # (?=
+        scoped:
+          type: string
+          pattern: |-
+            ^(?ix:a # (?=
+            )#(?=b)b$
+        literalHash:
+          type: string
+          pattern: '(?x)^\#(?-x:#(?=x))x$'
         itemName: {$ref: '#/components/schemas/ItemName'}
