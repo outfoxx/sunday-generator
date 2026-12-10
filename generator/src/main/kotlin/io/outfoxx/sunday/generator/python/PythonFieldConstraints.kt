@@ -79,7 +79,13 @@ internal fun GeneratedModelProperties.renderFieldConstraints(
           "max_length=%L",
           value.pythonNonNegativeIntegerLiteral("constraint '$name' on $context"),
         )
-      "pattern" -> PythonCodeBlock.of("pattern=%S", value)
+      "pattern" ->
+        if (value.containsLookaround()) {
+          // A compiled pattern selects Python's re engine on both model fields and standalone adapters.
+          PythonCodeBlock.of("pattern=%T(%S)", PythonSymbol("re", "compile", "_compile_regex"), value)
+        } else {
+          PythonCodeBlock.of("pattern=%S", value)
+        }
       "uniqueItems" -> {
         when (value) {
           "true" ->
@@ -99,6 +105,70 @@ internal fun GeneratedModelProperties.renderFieldConstraints(
       else -> genError("Unsupported Python validation '$name' on $context")
     }
   }
+
+private val lookaroundPrefixes = listOf("(?=", "(?!", "(?<=", "(?<!")
+private val inlineRegexFlags = Regex("""\(\?([a-zA-Z]*)(?:-([a-zA-Z]+))?[:)]""")
+
+private fun String.containsLookaround(nestedClasses: Boolean = true): Boolean {
+  var classDepth = 0
+  var extended = false
+  val enclosingModes = ArrayDeque<Boolean>()
+  var index = 0
+  while (index < length) {
+    if (extended && (classDepth == 0 || nestedClasses)) {
+      index = skipExtendedTrivia(index)
+      if (index == length) break
+    }
+    when (this[index]) {
+      '\\' -> index++
+      '[' ->
+        if (nestedClasses || classDepth == 0) {
+          classDepth++
+          index = classPrefixEnd(index, extended && nestedClasses)
+        }
+      ']' -> if (classDepth > 0) classDepth--
+      '(' ->
+        if (classDepth == 0) {
+          if (lookaroundPrefixes.any { startsWith(it, index) }) return true
+          val flags = inlineRegexFlags.matchAt(this, index)
+          // A standalone flag change lasts until the enclosing group ends.
+          if (flags?.value?.last() != ')') enclosingModes.addLast(extended)
+          if (flags != null) {
+            if ('x' in flags.groupValues[1]) extended = true
+            if ('x' in flags.groupValues[2]) extended = false
+            index = flags.range.last
+          }
+        }
+      ')' -> if (classDepth == 0 && enclosingModes.isNotEmpty()) extended = enclosingModes.removeLast()
+    }
+    index++
+  }
+  // An unbalanced Rust class can be a valid Python class containing a literal '[' (e.g. [a[]).
+  return nestedClasses && classDepth > 0 && containsLookaround(nestedClasses = false)
+}
+
+// A leading ']' is a literal member, including after class negation.
+private fun String.classPrefixEnd(
+  open: Int,
+  extended: Boolean,
+): Int {
+  fun next(index: Int) = if (extended) skipExtendedTrivia(index + 1) else index + 1
+  var first = next(open)
+  if (getOrNull(first) == '^') first = next(first)
+  return if (getOrNull(first) == ']') first else first - 1
+}
+
+private fun String.skipExtendedTrivia(start: Int): Int {
+  var index = start
+  while (index < length) {
+    when {
+      this[index].isWhitespace() -> index++
+      this[index] == '#' -> index = indexOf('\n', index + 1).takeIf { it >= 0 } ?: length
+      else -> return index
+    }
+  }
+  return index
+}
 
 private fun String.renderExclusiveConstraint(
   pythonName: String,

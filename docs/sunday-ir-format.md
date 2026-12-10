@@ -487,6 +487,12 @@ TypeScript hierarchies with tolerant enum discriminator codecs use ordinary unio
 
 TypeScript parameter validation follows scalar alias chains before applying constraints and optionality. Optional referenced filters remain omittable, and supplied values receive the referenced schema's supported validation.
 
+### Python string patterns
+
+Generated model fields and parameter adapters use Python’s `re` engine for schema patterns with look-around. In that engine, `$` can match immediately before a final newline. For example, `^(?=.*[A-Z])[A-Za-z0-9]+$` accepts `"Abc\n"` in Python. An ECMAScript validator rejects that value. For a strict end-of-input assertion in both engines, use `(?![\s\S])` in place of the final `$`.
+
+Pydantic’s default Rust engine supports nested character classes. In `^[a[b](?=x)x]$`, the outer class contains the `(?=x)` characters, so `=` matches. To express a literal opening bracket followed later by look-ahead and a literal closing bracket, write `^[a\[b](?=x)x\]$`. This spelling accepts `ax]`, `bx]`, and `[x]` in both Python and Unicode-mode ECMAScript.
+
 ### OpenAPI 3.1 pattern properties
 
 The native OpenAPI frontend preserves `patternProperties`, including referenced

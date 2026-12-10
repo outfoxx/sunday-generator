@@ -1958,9 +1958,7 @@ class PythonModelRenderer(
       val context = PythonRenderContext(PythonImportSet())
       // Ruff excludes trailing type-ignore comments when deciding whether the field fits on one line.
       val inlineLength = inline.render(context).length - overrideSuffix.length
-      if ((patchField || constant != null || enumConstraints.isNotEmpty() || !required && !type.acceptsNull()) &&
-        inlineLength > 120
-      ) {
+      if (inlineLength > 120) {
         val multilineArguments =
           if (arguments.render(context).length + 8 <= 120) {
             PythonCodeBlock.of("        %C", arguments)
@@ -1975,21 +1973,8 @@ class PythonModelRenderer(
           multilineArguments,
           overrideSuffix,
         )
-      } else if (defaultValue == null ||
-        required ||
-        inlineLength <= 120 ||
-        arguments.render(context).length + 8 > 120
-      ) {
-        inline
       } else {
-        PythonCodeBlock.of(
-          "    %L: %C = %T(\n        %C\n    )%L",
-          propertyName,
-          propertyType,
-          PythonSymbol("pydantic", "Field"),
-          arguments,
-          overrideSuffix,
-        )
+        inline
       }
     }
   }

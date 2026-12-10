@@ -1,0 +1,64 @@
+openapi: 3.1.0
+info: {title: Item names, version: '1.0'}
+paths:
+  /items/{itemName}:
+    get:
+      operationId: getItem
+      x-sunday-service: Items
+      parameters:
+        - name: itemName
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/ItemName'}
+      responses:
+        '200':
+          description: Item
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Item'}
+components:
+  schemas:
+    ItemName:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: '^(?!\.{1,2}$)[^/]+$'
+    Item:
+      type: object
+      required: [itemName, compile]
+      properties:
+        compile:
+          type: string
+          # Rust treats the look-ahead punctuation after the nested class as literal characters.
+          pattern: '^[\p{L}[0-9](?=]+$'
+        bracket:
+          type: string
+          pattern: '^[a[](?=x)x$'
+        nestedClass:
+          type: string
+          pattern: '^[a[b](?=x)x]$'
+        literalBrackets:
+          type: string
+          pattern: '^[a\[b](?=x)x\]$'
+        members:
+          type: string
+          pattern: '^[]\p{L}(?=]+$'
+        nonmembers:
+          type: string
+          pattern: '^[^]\p{L}(?=]+$'
+        code:
+          type: string
+          pattern: '^(?=.*[A-Z])[A-Za-z0-9]+$'
+        letters:
+          type: string
+          pattern: |
+            (?x)^\p{L}+$ # (?=
+        scoped:
+          type: string
+          pattern: |-
+            ^(?ix:a # (?=
+            )#(?=b)b$
+        literalHash:
+          type: string
+          pattern: '(?x)^\#(?-x:#(?=x))x$'
+        itemName: {$ref: '#/components/schemas/ItemName'}

@@ -31,18 +31,83 @@ import io.outfoxx.sunday.generator.python.tools.compileModules
 import io.outfoxx.sunday.generator.tools.pythonPlacement
 import io.outfoxx.sunday.test.extensions.PythonRuntimeProfile
 import io.outfoxx.sunday.test.extensions.RequiresPythonRuntime
+import io.outfoxx.sunday.test.extensions.ResourceUri
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 
 @RequiresPythonRuntime(PythonRuntimeProfile.HTTPX)
 @Tag("requests")
 class PythonScalarAdapterTest : PythonTest() {
+
+  @Test
+  fun `look-around validates model fields and client path parameters`(
+    @ResourceUri("openapi/ir/python-pattern-lookaround.yaml") uri: URI,
+    compiler: PythonCompiler,
+  ) {
+    val api = GeneratedApiIrExporter().export(uri)
+    val modules =
+      PythonSundayIrGenerator(api, PythonGeneratorOptions(placement = pythonPlacement("item_api")))
+        .generateModules(GeneratedOutputSelection(GeneratedTypeCategory.entries.toSet()))
+    assertTrue(
+      compileModules(
+        compiler,
+        modules,
+        smokeCode =
+          """
+          import asyncio
+          from pydantic import ValidationError
+          from sunday.errors import RequestEncodingError
+          from sunday.httpx import HttpxTransport
+          from item_api.items import ItemsClient
+          from item_api.models import Item
+
+          async def check_names():
+              item = Item(itemName="valid", compile="É5(?=", bracket="[x", code="Abc\n")
+              assert (item.compile, item.bracket, item.code) == ("É5(?=", "[x", "Abc\n")
+              Item(itemName="valid", compile="É", members="]É(?=", nonmembers="42")
+              Item(itemName="valid", compile="É", letters="É", scoped="A#b", literalHash="##x")
+              Item(itemName="valid", compile="É", nestedClass="=", literalBrackets="ax]")
+              for field, value in [("members", "42"), ("nonmembers", "]"), ("letters", "42"),
+                                   ("scoped", "A#c"), ("literalHash", "##y"),
+                                   ("nestedClass", "ax]"), ("literalBrackets", "=")]:
+                  try:
+                      Item.model_validate({"itemName": "valid", "compile": "É", field: value})
+                  except ValidationError as error:
+                      assert error.errors()[0]["loc"] == (field,)
+                  else:
+                      raise AssertionError(f"{field} accepted {value!r}")
+              async with HttpxTransport(base_url="https://example.test") as transport:
+                  client = ItemsClient(transport)
+                  for name in ["report.txt", ".hidden", "..."]:
+                      assert Item(itemName=name, compile="É").item_name == name
+                      request = await client.get_item(name).transport_request()
+                      assert request.url.path == "/items/" + name
+                  for name in [".", "..", ".\n", "a/b", "", "x" * 101]:
+                      try:
+                          Item(itemName=name, compile="É")
+                      except ValidationError as error:
+                          assert error.errors()[0]["loc"] == ("itemName",)
+                      else:
+                          raise AssertionError(f"Model accepted {name!r}")
+                      try:
+                          await client.get_item(name).transport_request()
+                      except RequestEncodingError:
+                          pass
+                      else:
+                          raise AssertionError(f"Path parameter accepted {name!r}")
+
+          asyncio.run(check_names())
+          """.trimIndent(),
+      ),
+    )
+  }
 
   @ParameterizedTest
   @ValueSource(booleans = [false, true])
