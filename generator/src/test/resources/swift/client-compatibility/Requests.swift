@@ -3,6 +3,18 @@ import Sunday
 import SundayGenTest
 import Testing
 
+@Test func uploadFallsBackToOctetStreamWithDefaultEncoders() async throws {
+  let transport = URLSessionTransport(baseURL: .init(format: "https://example.com"))
+  defer { transport.close() }
+  let body = Data([1, 2, 3])
+  let pdf = try MediaType(valid: "application/pdf")
+  let operation = try API(transport: transport).createUpload(body: body)
+  #expect(operation.spec.contentTypes == [pdf, .octetStream])
+  let request = try await operation.transportRequest()
+  #expect(request.value(forHTTPHeaderField: "Content-Type") == MediaType.octetStream.value)
+  #expect(request.httpBody == body)
+}
+
 @Test func requestContentTypesFollowClientPreferences() async throws {
   let pdf = try MediaType(valid: "application/pdf")
   let encoders = MediaTypeEncoders.Builder().registerDefault().register(encoder: DataEncoder.default, forTypes: pdf)

@@ -13,9 +13,15 @@ await client.requiredPost({}).execute();
 if (captured.body.length === 0) throw new Error('Required body missing');
 
 const pdf = MediaType.from('application/pdf');
+const bytes = new Uint8Array([1, 2, 3]);
+const fallback = client.createUpload(bytes.buffer);
+if (String(fallback.spec.request.contentTypes) !== String([pdf, MediaType.OctetStream])) throw new Error('Expected PDF first');
+const request = await fallback.transportRequest();
+if (request.headers.get('content-type') !== MediaType.OctetStream.value) throw new Error('Expected octet-stream fallback');
+if (new Uint8Array(await request.arrayBuffer()).toString() !== bytes.toString()) throw new Error('Fallback upload bytes changed');
+
 const encoders = new MediaTypeEncoders.Builder().addDefaults().add(pdf, BinaryEncoder.default).build();
 const transport = new FetchTransport('https://example.com', {mediaTypeEncoders: encoders});
-const bytes = new Uint8Array([1, 2, 3]);
 const cases: [MediaType[], MediaType[]][] = [
   [[], [pdf, MediaType.OctetStream]],
   [[MediaType.JSON], [pdf, MediaType.OctetStream]],

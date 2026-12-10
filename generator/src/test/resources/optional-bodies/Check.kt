@@ -26,12 +26,9 @@ object OptionalCheck {
     server.start()
     try {
       val pdf = MediaType.from("application/pdf")
-      val encoders = MediaTypeEncoders.Builder().registerDefaults().register(BinaryEncoder.default, pdf).build()
-      JdkTransport(
-        URITemplate("http://127.0.0.1:${server.address.port}"),
-        SundayHttpProblem.Factory,
-        mediaTypeEncoders = encoders,
-      ).use { transport ->
+      val baseUri = URITemplate("http://127.0.0.1:${server.address.port}")
+      val bytes = byteArrayOf(1, 2, 3)
+      JdkTransport(baseUri, SundayHttpProblem.Factory).use { transport ->
         val client = OptionalAPI(transport)
         client.optionalPost().execute()
         check(received.isEmpty())
@@ -41,7 +38,14 @@ object OptionalCheck {
         check(received.decodeToString().contains("ok"))
         client.requiredPost(Input()).execute()
         check(received.isNotEmpty())
-        val bytes = byteArrayOf(1, 2, 3)
+        val fallback = client.createUpload(bytes)
+        check(fallback.spec.contentTypes == listOf(pdf, MediaType.OctetStream))
+        fallback.execute()
+        check(contentType == MediaType.OctetStream.toString())
+        check(received.contentEquals(bytes))
+      }
+      val encoders = MediaTypeEncoders.Builder().registerDefaults().register(BinaryEncoder.default, pdf).build()
+      JdkTransport(baseUri, SundayHttpProblem.Factory, mediaTypeEncoders = encoders).use { transport ->
         for ((defaults, expected) in listOf(
           emptyList<MediaType>() to listOf(pdf, MediaType.OctetStream),
           listOf(MediaType.JSON) to listOf(pdf, MediaType.OctetStream),

@@ -68,6 +68,12 @@ class PythonOptionalRequestBodyTest : PythonTest() {
                       await client.optional_post(Input(target="ok")).execute()
                       assert b"ok" in bodies[-1]
                       pdf, binary = MediaType("application/pdf"), MediaType("application/octet-stream")
+                      fallback = client.create_upload(b"abc")
+                      assert fallback.spec.request.effective_content_types == (pdf, binary)
+                      upload = await fallback.transport_request()
+                      assert upload.headers["content-type"] == str(binary)
+                      assert upload.content == b"abc"
+
                       transport.encoders.register(BinaryCodec(media_types=(pdf,)))
                       for defaults, expected in [
                           ((), (pdf, binary)),
