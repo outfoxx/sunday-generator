@@ -19,8 +19,10 @@ package io.outfoxx.sunday.generator.python
 import io.outfoxx.sunday.generator.python.tools.PythonCompiler
 import io.outfoxx.sunday.generator.python.tools.compileModules
 import io.outfoxx.sunday.generator.tools.constantDiscriminatorsApi
+import io.outfoxx.sunday.generator.tools.singleVariantDiscriminatorApi
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -28,6 +30,41 @@ import java.nio.file.Path
 
 @Tag("models")
 class PythonConstantDiscriminatorsTest : PythonTest() {
+  @Test
+  fun `single variant retains its inherited constant discriminator default`(compiler: PythonCompiler) {
+    assertTrue(
+      compileModules(
+        compiler,
+        listOf(
+          PythonModelRenderer("test_api").renderModels(singleVariantDiscriminatorApi().models),
+          PythonModuleBuilder("test_api/__init__.py").build(),
+          PythonModuleBuilder("test_api/consumer.py")
+            .addCode(
+              PythonCodeBlock.of("from .models import ConflictRequest\n\nrequest = ConflictRequest(itemId=\"x\")\n"),
+            ).build(),
+        ),
+        smokeCode =
+          """
+          from pydantic import ValidationError
+          from test_api.consumer import request
+          from test_api.models import ConflictRequest
+          assert request.model_dump(by_alias=True, exclude_unset=True) == {"itemId": "x", "reason": "conflict"}
+          assert ConflictRequest.model_fields["reason"].validate_default is True
+          try:
+              request.reason = "conflict"
+              raise AssertionError("constant was mutable")
+          except ValidationError:
+              pass
+          try:
+              ConflictRequest.model_validate({"itemId": "x", "reason": "other"})
+              raise AssertionError("invalid discriminator was accepted")
+          except ValidationError:
+              pass
+          """.trimIndent(),
+      ),
+    )
+  }
+
   @ParameterizedTest
   @ValueSource(strings = ["openapi", "asyncapi", "composed"])
   fun `constant tags are constructed implicitly and decoded strictly`(

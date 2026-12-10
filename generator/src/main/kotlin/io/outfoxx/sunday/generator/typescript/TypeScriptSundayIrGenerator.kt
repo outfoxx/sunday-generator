@@ -1722,9 +1722,7 @@ class TypeScriptSundayIrGenerator(
 
     val rootDiscriminatorName = model.rootModel()?.discriminator
     val inheritedProperties = model.inheritedProperties(rootDiscriminatorName)
-    val declaredProperties =
-      model.properties
-        .filterNot { property -> property.name == rootDiscriminatorName }
+    val declaredProperties = model.declaredProperties(inheritedProperties, rootDiscriminatorName)
     val allSerializableProperties = inheritedProperties.withoutOverridesFrom(declaredProperties) + declaredProperties
     val childModels = model.childModels()
     val isDiscriminatorBase = rootDiscriminatorName != null && childModels.isNotEmpty()
@@ -2006,9 +2004,7 @@ class TypeScriptSundayIrGenerator(
   ) {
     val rootDiscriminatorName = model.rootModel()?.discriminator
     val inheritedProperties = model.inheritedProperties(rootDiscriminatorName)
-    val declaredProperties =
-      model.properties
-        .filterNot { property -> property.name == rootDiscriminatorName }
+    val declaredProperties = model.declaredProperties(inheritedProperties, rootDiscriminatorName)
     val allSerializableProperties = inheritedProperties.withoutOverridesFrom(declaredProperties) + declaredProperties
     val discriminatorCases = model.discriminatorCaseModels()
     val isDiscriminatorBase = rootDiscriminatorName != null && discriminatorCases.isNotEmpty()
@@ -2252,6 +2248,15 @@ class TypeScriptSundayIrGenerator(
       .map { it.effective }
       .filterNot { it.name == discriminatorName }
 
+  private fun GeneratedModel.declaredProperties(
+    inherited: List<GeneratedModelProperty>,
+    discriminatorName: String? = null,
+  ): List<GeneratedModelProperty> {
+    // Inherited entries already include the child's effective restrictions, even when a redeclaration omits them.
+    val inheritedByWireName = inherited.associateBy { it.wireName }
+    return properties.filterNot { it.name == discriminatorName }.map { inheritedByWireName[it.wireName] ?: it }
+  }
+
   private fun List<GeneratedModelProperty>.withoutOverridesFrom(
     properties: List<GeneratedModelProperty>,
   ): List<GeneratedModelProperty> {
@@ -2400,7 +2405,8 @@ class TypeScriptSundayIrGenerator(
         .firstOrNull { property -> property.name == discriminatorName }
         ?: return CodeBlock.of("    runtime.resolveSchema(%T)", schemaTypeName)
     val inherited = inheritedProperties(null)
-    val serializable = inherited.withoutOverridesFrom(properties) + properties
+    val declared = declaredProperties(inherited)
+    val serializable = inherited.withoutOverridesFrom(declared) + declared
     return plainObjectSchemaCode(
       typeName,
       typeName,

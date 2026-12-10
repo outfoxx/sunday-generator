@@ -2094,10 +2094,10 @@ class PythonModelRenderer(
         .mapNotNull { modelIndex[it.name]?.takeIf { model -> model.isObjectClass() } }
         .flatMap { modelProperties.fields(it) }
         .groupBy { it.wireName }
+    val fieldsByWireName = modelProperties.fields(this).associateBy { it.wireName }
     // Pydantic selects one parent's Field metadata; explicitly retain the combined contract where it differs.
     val combinedProperties =
-      modelProperties
-        .fields(this)
+      fieldsByWireName.values
         .filter { field ->
           field.wireName !in overrideNames &&
             inheritedClassFields[field.wireName]?.firstOrNull()?.let { it.effective != field.effective } == true
@@ -2108,10 +2108,12 @@ class PythonModelRenderer(
         (property.serializationName ?: property.name) in overrideNames + combinedNames
       } +
       properties.map { property ->
+        val effective = fieldsByWireName.getValue(property.serializationName ?: property.name).effective
         if (modelProperties.declarationModel(property.type)?.nominal == true) {
-          modelProperties.fields(this).first { it.wireName == (property.serializationName ?: property.name) }.effective
+          effective
         } else {
-          property
+          // A redeclaration can omit an identical inherited constant that the constructor still treats as implicit.
+          property.copy(allowedValues = effective.allowedValues)
         }
       } + combinedProperties
   }
