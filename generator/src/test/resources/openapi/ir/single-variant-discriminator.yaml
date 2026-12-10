@@ -1,0 +1,22 @@
+openapi: 3.1.0
+info: {title: Requests, version: 1.0.0}
+paths: {}
+components:
+  schemas:
+    BaseRequest:
+      type: object
+      required: [itemId, reason]
+      properties:
+        itemId: {type: string}
+        reason: {type: string, enum: [conflict], description: Reason for the request}
+    ConflictRequest:
+      allOf:
+        - {$ref: '#/components/schemas/BaseRequest'}
+        - type: object
+          properties:
+            reason: {type: string, const: conflict}
+    Request:
+      oneOf: [{$ref: '#/components/schemas/ConflictRequest'}]
+      discriminator:
+        propertyName: reason
+        mapping: {conflict: '#/components/schemas/ConflictRequest'}

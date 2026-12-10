@@ -16,11 +16,10 @@
 
 package io.outfoxx.sunday.generator.python
 
-import io.outfoxx.sunday.generator.ir.OpenApiToGeneratedApi
 import io.outfoxx.sunday.generator.python.tools.PythonCompiler
 import io.outfoxx.sunday.generator.python.tools.compileModules
-import io.outfoxx.sunday.generator.tools.OpenApiReferenceDocuments
 import io.outfoxx.sunday.generator.tools.constantDiscriminatorsApi
+import io.outfoxx.sunday.generator.tools.singleVariantDiscriminatorApi
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -28,46 +27,16 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
-import kotlin.io.path.writeText
 
 @Tag("models")
 class PythonConstantDiscriminatorsTest : PythonTest() {
   @Test
-  fun `single variant retains its inherited constant discriminator default`(
-    compiler: PythonCompiler,
-    @TempDir directory: Path,
-  ) {
-    val source = directory.resolve("requests.yaml")
-    source.writeText(
-      OpenApiReferenceDocuments.document(
-        "Requests",
-        """
-        BaseRequest:
-          type: object
-          required: [itemId, reason]
-          properties:
-            itemId: {type: string}
-            reason: {type: string, enum: [conflict], description: Reason for the request}
-        ConflictRequest:
-          allOf:
-            - {${'$'}ref: '#/components/schemas/BaseRequest'}
-            - type: object
-              properties:
-                reason: {type: string, const: conflict}
-        Request:
-          oneOf: [{${'$'}ref: '#/components/schemas/ConflictRequest'}]
-          discriminator:
-            propertyName: reason
-            mapping: {conflict: '#/components/schemas/ConflictRequest'}
-        """.trimIndent(),
-      ),
-    )
-    val models = OpenApiToGeneratedApi().convert(source.toUri()).models
+  fun `single variant retains its inherited constant discriminator default`(compiler: PythonCompiler) {
     assertTrue(
       compileModules(
         compiler,
         listOf(
-          PythonModelRenderer("test_api").renderModels(models),
+          PythonModelRenderer("test_api").renderModels(singleVariantDiscriminatorApi().models),
           PythonModuleBuilder("test_api/__init__.py").build(),
           PythonModuleBuilder("test_api/consumer.py")
             .addCode(

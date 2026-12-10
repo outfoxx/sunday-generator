@@ -138,3 +138,7 @@ internal fun constantDiscriminatorsApi(
     },
   )
 }
+
+/** OpenAPI union whose only variant repeats the base property's single allowed value. */
+internal fun singleVariantDiscriminatorApi(): GeneratedApi =
+  GeneratedApiIrExporter().export(Path.of("src/test/resources/openapi/ir/single-variant-discriminator.yaml").toUri())

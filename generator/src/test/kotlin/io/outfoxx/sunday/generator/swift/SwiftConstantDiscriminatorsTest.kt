@@ -22,8 +22,10 @@ import io.outfoxx.sunday.generator.swift.sunday.swiftSundayTestOptions
 import io.outfoxx.sunday.generator.swift.tools.SwiftCompiler
 import io.outfoxx.sunday.generator.swift.tools.compileAndTestGeneratedFiles
 import io.outfoxx.sunday.generator.tools.constantDiscriminatorsApi
+import io.outfoxx.sunday.generator.tools.singleVariantDiscriminatorApi
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -74,6 +76,29 @@ class SwiftConstantDiscriminatorsTest {
           XCTAssertEqual(object["kind"] as? String, "beat")
           XCTAssertEqual(try JSONDecoder().decode(BeatExtent.self, from: Data(#"{"kind":"beat"}"#.utf8)).kind, "beat")
           XCTAssertThrowsError(try JSONDecoder().decode(BeatExtent.self, from: Data(#"{"kind":"x"}"#.utf8)))
+        }
+      }
+      """.trimIndent(),
+    )
+    assertTrue(compileAndTestGeneratedFiles(compiler))
+  }
+
+  @Test
+  fun `single variant supplies its inherited discriminator`(compiler: SwiftCompiler) {
+    val registry = SwiftTypeRegistry(setOf())
+    SwiftSundayIrGenerator(singleVariantDiscriminatorApi(), registry, swiftSundayTestOptions).generateServiceTypes()
+    registry.generateFiles(GeneratedOutputSelection(setOf(GeneratedTypeCategory.Model)), compiler.srcDir)
+    Files.createDirectories(compiler.testsDir)
+    compiler.testsDir.resolve("RequestTests.swift").writeText(
+      """
+      import Foundation
+      import XCTest
+      @testable import SundayGenTest
+      final class RequestTests: XCTestCase {
+        func testImplicitReason() throws {
+          let request = try ConflictRequest(itemId: "x")
+          let data = try JSONEncoder().encode(request)
+          XCTAssertEqual(try JSONSerialization.jsonObject(with: data) as? [String: String], ["itemId": "x", "reason": "conflict"])
         }
       }
       """.trimIndent(),
