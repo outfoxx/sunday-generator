@@ -121,7 +121,6 @@ class PythonClientRenderer(
       }
       operation.renderDecoderFunctions()?.let(module::addCode)
       operation.renderResponseSpecConstant()?.let(module::addCode)
-      operation.renderRequestPayloadFunction()?.let(module::addCode)
     }
     module.addCode(
       PythonCodeBlock.of(
@@ -168,8 +167,23 @@ class PythonClientRenderer(
         },
         problemRegistration,
         PythonCodeBlock.join(
-          service.operations.map {
-            it.renderOperationMethod(mediaSelection.contentTypes, mediaSelection.acceptTypes, security(service, it))
+          buildList {
+            if (service.operations.any { it.requestBody?.hasContentTypePreferences() == true }) {
+              add(
+                PythonCodeBlock.of(
+                  "    def _preferred_content_types(self, *declared: %T) -> tuple[%T, ...]:\n" +
+                    "        defaults = self.default_content_types\n" +
+                    "        return tuple(sorted(declared, key=lambda t: defaults.index(t) if t in defaults else len(defaults)))",
+                  PythonSymbol("sunday", "MediaType"),
+                  PythonSymbol("sunday", "MediaType"),
+                ),
+              )
+            }
+            service.operations.forEach { operation ->
+              operation.renderRequestPayloadFunction()?.let(::add)
+              val security = security(service, operation)
+              add(operation.renderOperationMethod(mediaSelection.contentTypes, mediaSelection.acceptTypes, security))
+            }
           },
           separator = "\n\n",
         ),
@@ -487,7 +501,7 @@ class PythonClientRenderer(
       requestBody == null -> PythonCodeBlock.of("")
       requestBody.payloads.isNotEmpty() ->
         PythonCodeBlock.of(
-          "            payload=%L(body)%L,\n",
+          "            payload=self.%L(body)%L,\n",
           requestPayloadFunctionName(),
           if (requestBody.required) "" else " if body is not None else None",
         )
@@ -496,7 +510,9 @@ class PythonClientRenderer(
           "            body=body,\n" +
             "            content_types=%C,\n" +
             "%C",
-          if (requestBody.mediaTypes == defaultContentTypes) {
+          if (requestBody.mediaTypes.size > 1) {
+            renderRequestContentTypes(requestBody.mediaTypes, "            ")
+          } else if (requestBody.mediaTypes == defaultContentTypes) {
             PythonCodeBlock.of("self.default_content_types")
           } else {
             renderMediaTypes(requestBody.mediaTypes)
@@ -1030,27 +1046,32 @@ class PythonClientRenderer(
   private fun GeneratedOperation.renderRequestPayloadFunction(): PythonCodeBlock? {
     val requestBody = requestBody?.takeIf { payload -> payload.payloads.isNotEmpty() } ?: return null
     val bodyType = requestBody.renderClientBodyType()
-    val attempts = requestBody.requestVariants().map { variant -> variant.renderValidationAttempt() }
     return PythonCodeBlock.of(
-      "def %L(body: %C) -> %T[%C]:\n" +
+      "    def %L(\n        self,\n        body: %C,\n    ) -> %T[%C]:\n" +
         "%C\n" +
-        "    raise ValueError(%S)",
+        "        raise ValueError(%S)",
       requestPayloadFunctionName(),
       bodyType,
       PythonSymbol("sunday", "RequestPayloadSpec"),
       bodyType,
-      PythonCodeBlock.join(attempts, separator = "\n"),
+      PythonCodeBlock.join(requestBody.requestVariants().map { it.renderValidationAttempt() }, separator = "\n"),
       "Request body does not match a declared payload for operation '$id'",
     )
   }
 
   private fun GeneratedOperation.requestPayloadFunctionName(): String = "_request_payload_${id.pythonIdentifierName}"
 
+  private fun GeneratedPayload.hasContentTypePreferences(): Boolean = requestVariants().any { it.mediaTypes.size > 1 }
+
   private fun GeneratedPayload.requestVariants(): List<PythonRequestVariant> =
     if (payloads.isEmpty()) {
       listOf(PythonRequestVariant(type, mediaTypes))
     } else {
-      payloads.map { payload -> PythonRequestVariant(payload.type, payload.mediaTypes) }
+      payloads
+        .map { payload -> PythonRequestVariant(payload.type, payload.mediaTypes) }
+        .groupBy { it.type to it.runtimeType() }
+        .values
+        .map { variants -> variants.first().copy(mediaTypes = variants.flatMap { it.mediaTypes }.distinct()) }
     }
 
   private fun PythonRequestVariant.renderClientType(): PythonCodeBlock =
@@ -1066,31 +1087,46 @@ class PythonClientRenderer(
     val runtimeType = runtimeType()
     return if (runtimeType != null) {
       PythonCodeBlock.of(
-        "    if isinstance(body, %T):\n" +
-          "        return %T(body=body, content_types=%C)",
+        "        if isinstance(body, %T):\n" +
+          "            return %T(\n" +
+          "                body=body,\n" +
+          "                content_types=%C,\n" +
+          "            )",
         runtimeType,
         PythonSymbol("sunday", "RequestPayloadSpec"),
-        renderMediaTypes(mediaTypes),
+        renderRequestContentTypes(mediaTypes, "                "),
       )
     } else {
       PythonCodeBlock.of(
-        "    try:\n" +
-          "        %L.validate_python(body)\n" +
-          "    except %T:\n" +
-          "        pass\n" +
-          "    else:\n" +
-          "        return %T(\n" +
-          "            body=body,\n" +
-          "            content_types=%C,\n" +
-          "            body_adapter=%L,\n" +
-          "        )",
+        "        try:\n" +
+          "            %L.validate_python(body)\n" +
+          "        except %T:\n" +
+          "            pass\n" +
+          "        else:\n" +
+          "            return %T(\n" +
+          "                body=body,\n" +
+          "                content_types=%C,\n" +
+          "                body_adapter=%L,\n" +
+          "            )",
         this.type.adapterName(),
         PythonSymbol("pydantic", "ValidationError"),
         PythonSymbol("sunday", "RequestPayloadSpec"),
-        renderMediaTypes(mediaTypes),
+        renderRequestContentTypes(mediaTypes, "                "),
         this.type.adapterName(),
       )
     }
+  }
+
+  private fun renderRequestContentTypes(
+    mediaTypes: List<String>,
+    indent: String,
+  ): PythonCodeBlock {
+    if (mediaTypes.size < 2) return renderMediaTypes(mediaTypes)
+    val arguments = mediaTypes.distinct().map { PythonCodeBlock.of("%T(%S)", PythonSymbol("sunday", "MediaType"), it) }
+    return PythonCodeBlock.of(
+      "self._preferred_content_types(\n$indent    %C,\n$indent)",
+      PythonCodeBlock.join(arguments, ",\n$indent    "),
+    )
   }
 
   private fun PythonRequestVariant.runtimeType(): PythonSymbol? =

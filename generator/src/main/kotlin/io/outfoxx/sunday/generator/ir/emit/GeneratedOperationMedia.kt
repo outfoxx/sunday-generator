@@ -105,14 +105,18 @@ fun GeneratedService.defaultMediaSelection(
 }
 
 /**
- * Returns explicit content types when a payload cannot use the service default content types.
+ * Returns the media types that can encode the primary request body exposed by single-body-type clients.
+ * Multiple declarations constrain the candidates even when they overlap the service defaults.
  */
 fun GeneratedPayload.explicitContentTypes(defaultMediaTypes: List<String>): List<String>? {
-  val contentType = mediaTypes.firstOrNull()
-  return if (contentType != null && contentType !in defaultMediaTypes) {
-    listOf(contentType)
-  } else {
-    null
+  val declared =
+    payloads
+      .filter { it.type == type }
+      .flatMap { it.mediaTypes }
+      .ifEmpty { mediaTypes }
+      .distinct()
+  return declared.takeIf {
+    it.isNotEmpty() && (it.size > 1 || payloads.size > 1 || it.first() !in defaultMediaTypes)
   }
 }
 

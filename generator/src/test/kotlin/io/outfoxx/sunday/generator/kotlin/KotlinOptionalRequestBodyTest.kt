@@ -34,7 +34,7 @@ import java.nio.file.Path
 class KotlinOptionalRequestBodyTest {
   @ParameterizedTest
   @ValueSource(strings = ["openapi"])
-  fun `optional request bodies omit the HTTP entity`(frontend: String) {
+  fun `optional request bodies omit absent entities and honor upload content type preferences`(frontend: String) {
     val registry =
       KotlinTypeRegistry(
         null,

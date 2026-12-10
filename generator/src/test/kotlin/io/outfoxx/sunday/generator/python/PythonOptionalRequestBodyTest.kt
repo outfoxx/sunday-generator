@@ -30,7 +30,9 @@ import org.junit.jupiter.api.Test
 @RequiresPythonRuntime(PythonRuntimeProfile.HTTPX)
 class PythonOptionalRequestBodyTest : PythonTest() {
   @Test
-  fun `optional request bodies omit the HTTP entity`(compiler: PythonCompiler) {
+  fun `optional request bodies omit absent entities and honor upload content type preferences`(
+    compiler: PythonCompiler,
+  ) {
     val modules =
       PythonSundayIrGenerator(
         optionalRequestBodyApi("openapi"),
@@ -50,6 +52,7 @@ class PythonOptionalRequestBodyTest : PythonTest() {
           import httpx
           from optional_api.optional import OptionalClient
           from optional_api.models import Input
+          from sunday import BinaryCodec, MediaType
           from sunday.httpx import HttpxTransport
           async def main():
               bodies = []
@@ -64,6 +67,21 @@ class PythonOptionalRequestBodyTest : PythonTest() {
                       assert bodies == [b"", b""]
                       await client.optional_post(Input(target="ok")).execute()
                       assert b"ok" in bodies[-1]
+                      pdf, binary = MediaType("application/pdf"), MediaType("application/octet-stream")
+                      transport.encoders.register(BinaryCodec(media_types=(pdf,)))
+                      for defaults, expected in [
+                          ((), (pdf, binary)),
+                          ((MediaType("application/json"),), (pdf, binary)),
+                          ((binary,), (binary, pdf)),
+                          ((MediaType("application/json"), binary, pdf, binary), (binary, pdf)),
+                      ]:
+                          uploads = OptionalClient(transport, default_content_types=defaults)
+                          operation = uploads.create_upload(b"abc")
+                          request = operation.spec.request
+                          assert request.effective_content_types == expected, (request.effective_content_types, expected)
+                          upload = await operation.transport_request()
+                          assert upload.headers["content-type"] == str(expected[0])
+                          assert upload.content == b"abc"
           asyncio.run(main())
           """.trimIndent(),
       ),

@@ -6515,18 +6515,18 @@ class SwiftSundayIrGenerator(
     contentTypeParameter: GeneratedOperationParameter?,
     throwing: Boolean = false,
   ): CodeBlock {
+    val declared = explicitContentTypes(defaultMediaTypes)
     val defaults =
       when {
-        mediaTypes.size > 1 ->
+        declared == null -> CodeBlock.of("self.defaultContentTypes")
+        declared.size > 1 ->
           CodeBlock.of(
             "(%L as %T).sorted {%>\n" +
               "(self.defaultContentTypes.firstIndex(of: $0) ?? .max) < (self.defaultContentTypes.firstIndex(of: $1) ?? .max)%<\n}",
-            mediaTypesArray(mediaTypes, throwing = throwing),
+            mediaTypesArray(declared, throwing = throwing),
             MEDIA_TYPE_ARRAY,
           )
-        else ->
-          explicitContentTypes(defaultMediaTypes)?.let { mediaTypesArray(it, throwing = throwing) }
-            ?: CodeBlock.of("self.defaultContentTypes")
+        else -> mediaTypesArray(declared, throwing = throwing)
       }
     val parameter = contentTypeParameter ?: return defaults
     val enum = parameter.type.modelOrNull(apiIndex)?.kind == GeneratedModel.Kind.ENUM

@@ -32,7 +32,7 @@ import java.nio.file.Path
 class TypeScriptOptionalRequestBodyTest {
   @ParameterizedTest
   @ValueSource(strings = ["openapi"])
-  fun `optional request bodies omit the HTTP entity`(
+  fun `optional request bodies omit absent entities and honor upload content type preferences`(
     frontend: String,
     compiler: TypeScriptCompiler,
   ) {

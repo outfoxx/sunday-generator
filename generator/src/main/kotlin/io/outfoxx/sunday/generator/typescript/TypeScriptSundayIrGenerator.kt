@@ -4905,11 +4905,22 @@ class TypeScriptSundayIrGenerator(
 
   private fun GeneratedPayload.contentTypes(
     contentTypeParameter: io.outfoxx.sunday.generator.ir.emit.GeneratedOperationParameter?,
-  ): CodeBlock =
-    contentTypeParameter?.selectedContentTypes()
-      ?: explicitContentTypes(defaultMediaTypes)
-        ?.let(::mediaTypesArray)
-      ?: CodeBlock.of("this.defaultContentTypes")
+  ): CodeBlock {
+    contentTypeParameter?.selectedContentTypes()?.let { return it }
+    val declared = explicitContentTypes(defaultMediaTypes) ?: return CodeBlock.of("this.defaultContentTypes")
+    if (declared.size > 1) {
+      return CodeBlock.of(
+        "%L.sort((left, right) => {%>\n" +
+          "const rank = (type: %T) => {%>\n" +
+          "const index = this.defaultContentTypes.findIndex(preferred => preferred.value === type.value);\n" +
+          "return index < 0 ? this.defaultContentTypes.length : index;\n%<};\n" +
+          "return rank(left) - rank(right);\n%<})",
+        mediaTypesArray(declared),
+        MEDIA_TYPE,
+      )
+    }
+    return mediaTypesArray(declared)
+  }
 
   private fun io.outfoxx.sunday.generator.ir.emit.GeneratedOperationParameter.selectedContentTypes(): CodeBlock? {
     val enumModel =
