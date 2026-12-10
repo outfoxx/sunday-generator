@@ -572,7 +572,7 @@ class AsyncApiToGeneratedApi(
       declarationUri = (schema as? OpenApiSourceObject)?.declarationUri,
       placementScopes = (schema as? OpenApiSourceObject)?.placementScopes.orEmpty(),
       targets = declaration.languageTypeTargets("AsyncAPI model '$name'"),
-      swiftIdentity = declaration.swiftIdentity("AsyncAPI model '$name'"),
+      swiftIdentity = schema.swiftIdentity("AsyncAPI model '$name'"),
       patchable = GeneratedPatchModels.annotation(schema["x-sunday-patchable"], "AsyncAPI model '$name'"),
       tolerance = GeneratedTolerance.parse(schema["x-sunday-tolerance"], "AsyncAPI model '$name' x-sunday-tolerance"),
     )

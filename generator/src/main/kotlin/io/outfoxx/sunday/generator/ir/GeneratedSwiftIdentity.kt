@@ -63,11 +63,18 @@ data class GeneratedSwiftIdentity(
   }
 }
 
+private const val SWIFT_IDENTIFIABLE = "x-sunday-swift-identifiable"
+private const val SWIFT_IDENTIFIABLE_SEPARATOR = "x-sunday-swift-identifiable-separator"
+private const val SWIFT_IDENTIFIABLE_NIL_VALUE = "x-sunday-swift-identifiable-nil-value"
+
+internal val swiftIdentityExtensions =
+  setOf(SWIFT_IDENTIFIABLE, SWIFT_IDENTIFIABLE_SEPARATOR, SWIFT_IDENTIFIABLE_NIL_VALUE)
+
 /** Reads the Swift identity extensions shared by the native schema frontends. */
 internal fun Map<*, *>.swiftIdentity(context: String): GeneratedSwiftIdentity? =
   GeneratedSwiftIdentity.parse(
-    this["x-sunday-swift-identifiable"],
-    this["x-sunday-swift-identifiable-separator"],
-    this["x-sunday-swift-identifiable-nil-value"],
-    "$context x-sunday-swift-identifiable",
+    this[SWIFT_IDENTIFIABLE],
+    this[SWIFT_IDENTIFIABLE_SEPARATOR],
+    this[SWIFT_IDENTIFIABLE_NIL_VALUE],
+    "$context $SWIFT_IDENTIFIABLE",
   )

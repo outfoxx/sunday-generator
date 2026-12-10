@@ -155,6 +155,10 @@ class OpenApiReferenceResolver(
             emptyMap()
           }
         val result = referenced.toMutableMap()
+        if (kind == Kind.SCHEMA) {
+          // An alias uses its target's Swift identity without declaring its own conformance.
+          result.keys.removeAll(swiftIdentityExtensions)
+        }
         result.putAll(normalizeFields(node, kind))
         return if (kind == Kind.SCHEMA) {
           (if (node.isIdentityAlias()) terminal(node, Kind.SCHEMA) else node).schema(

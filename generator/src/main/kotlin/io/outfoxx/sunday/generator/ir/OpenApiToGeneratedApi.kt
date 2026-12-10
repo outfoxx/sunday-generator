@@ -573,7 +573,7 @@ class OpenApiToGeneratedApi(
         declarationUri = (schema as? OpenApiSchema)?.declarationUri,
         placementScopes = (schema as? OpenApiSchema)?.placementScopes.orEmpty(),
         targets = declaration.languageTypeTargets("OpenAPI model '$name'"),
-        swiftIdentity = declaration.swiftIdentity("OpenAPI model '$name'"),
+        swiftIdentity = schema.swiftIdentity("OpenAPI model '$name'"),
         patchable =
           GeneratedPatchModels.annotation(
             analysis.analyze(schema).model.schema["x-sunday-patchable"],

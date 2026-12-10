@@ -3120,7 +3120,7 @@ class SwiftSundayIrGenerator(
     val allProperties = commonProperties + caseDataProperty
     val discriminator = envelope.discriminatorProperty
     val identityProperties =
-      allProperties + discriminator.copy(required = true, type = discriminator.type.copy(nullable = false))
+      allProperties + discriminator.asSwiftIdentityDiscriminator()
     val identity = envelope.model.swiftIdentityOrNull(identityProperties)
 
     return TypeSpec
@@ -3992,12 +3992,17 @@ class SwiftSundayIrGenerator(
       } else {
         null
       }
+    val discriminatorProperty = discriminatorPropertyOrNull()
+    val identityDiscriminator =
+      discriminatorProperty
+        ?.takeIf { isProtocolModel || discriminatorValue != null || inherits.isNotEmpty() }
+        ?.asSwiftIdentityDiscriminator()
     val identity =
       ownSwiftIdentityOrNull(
-        effectiveInheritedProperties + localProperties,
+        effectiveInheritedProperties + localProperties +
+          listOfNotNull(identityDiscriminator?.takeIf { !swiftIdentity?.properties.isNullOrEmpty() }),
         inheritedProtocolIdentity ?: inheritedClassIdentity,
       )
-    val discriminatorProperty = discriminatorPropertyOrNull()
     val isValueModel = isSwiftValueModel
     val isImmutableModel = isValueModel && !patchable || isRecursiveReferenceModel
     val storedProperties =
@@ -4092,8 +4097,18 @@ class SwiftSundayIrGenerator(
     }
 
     if (!isProtocolModel) {
-      val identityWitness = inheritedProtocolIdentity?.forSwiftIdentityWitness(this, storedProperties) ?: identity
-      typeBuilder.addSwiftIdentity(typeName, identityWitness, patchable, sendable = isSwiftSendableModel)
+      val identityWitness =
+        inheritedProtocolIdentity?.forSwiftIdentityWitness(
+          this,
+          storedProperties + listOfNotNull(identityDiscriminator?.takeIf { inheritedProtocolIdentity.explicit }),
+        ) ?: identity
+      typeBuilder.addSwiftIdentity(
+        typeName,
+        identityWitness,
+        patchable,
+        sendable = isSwiftSendableModel,
+        discriminator = identityDiscriminator,
+      )
     }
 
     if (isProblemHierarchyValueModel && storedProperties.none { property -> property.name == "parameters" }) {
@@ -4276,8 +4291,17 @@ class SwiftSundayIrGenerator(
     return null
   }
 
+  private fun GeneratedModelProperty.asSwiftIdentityDiscriminator(): GeneratedModelProperty =
+    copy(required = true, type = type.copy(nullable = false))
+
   private fun GeneratedModel.swiftIdentityOrNull(
-    properties: List<GeneratedModelProperty> = constructorProperties(),
+    properties: List<GeneratedModelProperty> =
+      constructorProperties() +
+        listOfNotNull(
+          discriminatorPropertyOrNull()
+            ?.takeIf { !swiftIdentity?.properties.isNullOrEmpty() }
+            ?.asSwiftIdentityDiscriminator(),
+        ),
   ): SwiftIdentity? {
     val override = swiftIdentity
     if (override?.enabled == false) return null
@@ -4347,8 +4371,12 @@ class SwiftSundayIrGenerator(
     identity: SwiftIdentity?,
     patchable: Boolean,
     sendable: Boolean,
+    discriminator: GeneratedModelProperty? = null,
   ) {
     if (identity == null) return
+
+    fun GeneratedModelProperty.isPatchIdentityField(): Boolean = patchable && wireName != discriminator?.wireName
+
     val nestedId = typeName.nestedType("Id")
     if (identity.explicit) {
       val collision =
@@ -4358,7 +4386,7 @@ class SwiftSundayIrGenerator(
         genError("Swift model '$typeName' has a nested type '${collision.simpleName}' reserved by Identifiable")
       }
       identity.properties.forEach { property ->
-        val type = property.swiftModelPropertyTypeName(patchable)
+        val type = property.swiftModelPropertyTypeName(property.isPatchIdentityField())
         if (!type.isSwiftIdentityHashable()) {
           genError("Swift model '$typeName' identity property '${property.wireName}' requires a known Hashable type")
         }
@@ -4366,7 +4394,7 @@ class SwiftSundayIrGenerator(
     }
     if (identity.separator == null) {
       val property = identity.properties.single()
-      if (property.name != "id") addProperty(swiftIdentifiableIdProperty(property, patchable))
+      if (property.name != "id") addProperty(swiftIdentifiableIdProperty(property, property.isPatchIdentityField()))
       return
     }
 
@@ -4384,7 +4412,7 @@ class SwiftSundayIrGenerator(
       identity.properties.map { property ->
         val name = property.name.swiftIdentifierName
         val member = names.newName(name)
-        val type = property.swiftModelPropertyTypeName(patchable)
+        val type = property.swiftModelPropertyTypeName(property.isPatchIdentityField())
         idStruct.addProperty(PropertySpec.builder(member, type, PUBLIC).build())
         constructor.addParameter(name, type)
         constructor.addStatement("self.%N = %N", member, name)

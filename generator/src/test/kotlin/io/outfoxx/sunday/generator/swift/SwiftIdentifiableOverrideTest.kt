@@ -61,6 +61,13 @@ class SwiftIdentifiableOverrideTest {
     val frontends = if (frontend == "composed") listOf("raml", "openapi", "asyncapi") else listOf(frontend)
     val sources = frontends.map { kind -> writeSource(directory, kind).toUri() }
     val api = GeneratedApiIrExporter().export(sources)
+    (frontends - "raml").forEach { kind ->
+      val prefix = kind.replaceFirstChar(Char::uppercase)
+      listOf("RecordAlias", "DisabledAlias").forEach { suffix ->
+        val alias = api.models.single { it.name == "$prefix$suffix" }
+        assertTrue(alias.swiftIdentity == null, "${alias.name} inherited ${alias.swiftIdentity}")
+      }
+    }
     val registry =
       SwiftTypeRegistry(
         if (defaultIdentifiable) setOf(SwiftTypeRegistry.Option.DefaultIdentifiableTypes) else emptySet(),
@@ -108,8 +115,12 @@ class SwiftIdentifiableOverrideTest {
         let memberWire = #"{"kind":"member","tenant-key":"tenant","revision":7}"#
         let member = try decoder.decode(OpenapiMember.self, from: Data(memberWire.utf8))
         let parent: any OpenapiPrincipal = member
-        #expect(String(describing: identity(member)) == "tenant:7")
-        #expect(String(describing: parent.id) == "tenant:7")
+        let adminWire = #"{"kind":"admin","tenant-key":"tenant","revision":7}"#
+        let admin = try decoder.decode(OpenapiAdmin.self, from: Data(adminWire.utf8))
+        #expect(member.id.kind == "member")
+        #expect(String(describing: identity(member)) == "member:tenant:7")
+        #expect(String(describing: parent.id) == "member:tenant:7")
+        #expect(String(describing: identity(admin)) == "admin:tenant:7")
         """.trimIndent()
       } else {
         ""
@@ -304,7 +315,7 @@ class SwiftIdentifiableOverrideTest {
         """
         OpenapiPrincipal:
           type: object
-          x-sunday-swift-identifiable: 'tenant-key, revision'
+          x-sunday-swift-identifiable: [kind, tenant-key, revision]
           required: [kind, tenant-key, revision]
           properties:
             kind: {type: string}
@@ -314,10 +325,15 @@ class SwiftIdentifiableOverrideTest {
             propertyName: kind
             mapping:
               member: '#/components/schemas/OpenapiMember'
+              admin: '#/components/schemas/OpenapiAdmin'
         OpenapiMember:
           allOf:
             - {${'$'}ref: '#/components/schemas/OpenapiPrincipal'}
             - {type: object, properties: {label: {type: string}}}
+        OpenapiAdmin:
+          allOf:
+            - {${'$'}ref: '#/components/schemas/OpenapiPrincipal'}
+            - {type: object, properties: {level: {type: integer}}}
         """.trimIndent().prependIndent("    ")
       } else {
         ""
@@ -358,6 +374,10 @@ class SwiftIdentifiableOverrideTest {
                 tenant-key: {type: string}
                 revision: {type: integer}
                 label: {type: string}
+            ${prefix}RecordAlias:
+              ${'$'}ref: '#/components/schemas/${prefix}Record'
+            ${prefix}DisabledAlias:
+              ${'$'}ref: '#/components/schemas/${prefix}Disabled'
         """.trimIndent() +
         "\n" +
         hierarchy,
