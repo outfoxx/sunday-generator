@@ -73,8 +73,10 @@ class PythonScalarAdapterTest : PythonTest() {
               assert (item.compile, item.bracket, item.code) == ("É5(?=", "[x", "Abc\n")
               Item(itemName="valid", compile="É", members="]É(?=", nonmembers="42")
               Item(itemName="valid", compile="É", letters="É", scoped="A#b", literalHash="##x")
+              Item(itemName="valid", compile="É", nestedClass="=", literalBrackets="ax]")
               for field, value in [("members", "42"), ("nonmembers", "]"), ("letters", "42"),
-                                   ("scoped", "A#c"), ("literalHash", "##y")]:
+                                   ("scoped", "A#c"), ("literalHash", "##y"),
+                                   ("nestedClass", "ax]"), ("literalBrackets", "=")]:
                   try:
                       Item.model_validate({"itemName": "valid", "compile": "É", field: value})
                   except ValidationError as error:

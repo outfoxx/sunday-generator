@@ -34,6 +34,12 @@ components:
         bracket:
           type: string
           pattern: '^[a[](?=x)x$'
+        nestedClass:
+          type: string
+          pattern: '^[a[b](?=x)x]$'
+        literalBrackets:
+          type: string
+          pattern: '^[a\[b](?=x)x\]$'
         members:
           type: string
           pattern: '^[]\p{L}(?=]+$'
