@@ -6519,7 +6519,8 @@ class SwiftSundayIrGenerator(
       when {
         mediaTypes.size > 1 ->
           CodeBlock.of(
-            "self.defaultContentTypes.filter((%L as %T).contains(_:))",
+            "(%L as %T).sorted {%>\n" +
+              "(self.defaultContentTypes.firstIndex(of: $0) ?? .max) < (self.defaultContentTypes.firstIndex(of: $1) ?? .max)%<\n}",
             mediaTypesArray(mediaTypes, throwing = throwing),
             MEDIA_TYPE_ARRAY,
           )
