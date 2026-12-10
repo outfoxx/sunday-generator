@@ -35,7 +35,8 @@ Use original schema property names. Identity annotations apply to generated
 Swift object types. Each selected property's Swift type must be known to conform
 to `Hashable`. An existing `id` field can be used directly with `[id]`.
 When the generator adds a computed identity, it reserves the name `id`.
-Composite identities also reserve `Id` for the nested type. The generator
+Composite identities also reserve `Id` for the nested type. The nested `Id`
+conforms to `Sendable` whenever its enclosing type does. The generator
 reserves the nested name `ID` for the protocol's associated type. Descendants
 inherit `Identifiable` from a conforming Swift superclass or parent protocol.
 

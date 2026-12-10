@@ -87,6 +87,7 @@ class SwiftIdentifiableOverrideTest {
         let ${kind}Wire = #"{"tenant-key":"tenant","revision":7,"label":"first"}"#
         let ${kind}Record = try decoder.decode(${prefix}Record.self, from: Data(${kind}Wire.utf8))
         let ${kind}Id: ${prefix}Record.Id = identity(${kind}Record)
+        requireSendableIdentity(${kind}Record)
         #expect(${kind}Id == .init(revision: 7, tenantKey: "tenant"))
         #expect(String(describing: ${kind}Id) == "7${separator}tenant")
         let ${kind}MissingId = identity(${kind}Record.withRevision(revision: nil))
@@ -123,6 +124,7 @@ class SwiftIdentifiableOverrideTest {
 
       @Test func schemaOverridesDetermineIdentity() throws {
         func identity<Model: Identifiable>(_ model: Model) -> Model.ID { model.id }
+        func requireSendableIdentity<Model: Sendable & Identifiable>(_ model: Model) where Model.ID: Sendable {}
         func isIdentifiable(_ type: Any.Type) -> Bool { type is any Identifiable.Type }
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
@@ -175,7 +177,9 @@ class SwiftIdentifiableOverrideTest {
 
     val envelope = CompiledGeneratedSources.source(GeneratedCodeLanguage.Swift, "EventEnvelope.swift")
     val identityExpression = "return .init(type: self.type, sequence: self.sequence)"
+    val identityDeclaration = "public struct Id : Hashable, CustomStringConvertible, Sendable"
     assertEquals(3, envelope.split(identityExpression).size - 1, envelope)
+    assertEquals(3, envelope.split(identityDeclaration).size - 1, envelope)
   }
 
   @ParameterizedTest

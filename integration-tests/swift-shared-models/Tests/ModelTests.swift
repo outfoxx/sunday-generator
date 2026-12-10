@@ -50,7 +50,9 @@ import Testing
 }
 
 @Test func usesCompositeIdentityForSharedUploadReceipt() throws {
-  func identity<Model: Identifiable>(_ model: Model) -> Model.ID { model.id }
+  func identity<Model: Identifiable & Sendable>(_ model: Model) -> Model.ID where Model.ID: Sendable {
+    model.id
+  }
 
   let wire = Data(#"{"size":42,"checksum":"abc"}"#.utf8)
   let receipt = try JSONDecoder().decode(UploadReceipt.self, from: wire)

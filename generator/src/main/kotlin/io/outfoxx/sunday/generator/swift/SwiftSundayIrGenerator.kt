@@ -690,6 +690,7 @@ class SwiftSundayIrGenerator(
             typeName,
             identity?.forSwiftIdentityWitness(this@swiftFallbackTypeSpec, exposedProperties),
             patchable = false,
+            sendable = true,
           )
         }
         addProperty(PropertySpec.builder("rawBody", rawBodyType, PUBLIC).build())
@@ -2822,7 +2823,7 @@ class SwiftSundayIrGenerator(
         model.properties.forEach { property ->
           addProperty(swiftEventEnvelopeProperty(property))
         }
-        addSwiftIdentity(typeName, identity, patchable = false)
+        addSwiftIdentity(typeName, identity, patchable = false, sendable = true)
         if (model.preservesExtensions()) {
           addProperty(
             PropertySpec
@@ -3158,7 +3159,7 @@ class SwiftSundayIrGenerator(
               .build(),
           )
         }
-        addSwiftIdentity(caseTypeName, identity, patchable = false)
+        addSwiftIdentity(caseTypeName, identity, patchable = false, sendable = true)
         addProperty(debugDescriptionProperty(caseTypeName, listOf(envelope.discriminatorProperty) + allProperties))
         addClosedModelSupport(envelope.model)
         addEventCaseValidation(envelope, caseTypeName, caseName)
@@ -3451,7 +3452,7 @@ class SwiftSundayIrGenerator(
     }
 
     val identityWitness = inheritedIdentity?.forSwiftIdentityWitness(this, localProperties) ?: identity
-    typeBuilder.addSwiftIdentity(typeName, identityWitness, patchable = false)
+    typeBuilder.addSwiftIdentity(typeName, identityWitness, patchable = false, sendable = true)
 
     typeBuilder.addProperty(debugDescriptionProperty(typeName, localProperties))
     typeBuilder.addFunction(modelConstructor(this, emptyList(), localProperties, null, false, false))
@@ -4092,7 +4093,7 @@ class SwiftSundayIrGenerator(
 
     if (!isProtocolModel) {
       val identityWitness = inheritedProtocolIdentity?.forSwiftIdentityWitness(this, storedProperties) ?: identity
-      typeBuilder.addSwiftIdentity(typeName, identityWitness, patchable)
+      typeBuilder.addSwiftIdentity(typeName, identityWitness, patchable, sendable = isSwiftSendableModel)
     }
 
     if (isProblemHierarchyValueModel && storedProperties.none { property -> property.name == "parameters" }) {
@@ -4345,6 +4346,7 @@ class SwiftSundayIrGenerator(
     typeName: DeclaredTypeName,
     identity: SwiftIdentity?,
     patchable: Boolean,
+    sendable: Boolean,
   ) {
     if (identity == null) return
     val nestedId = typeName.nestedType("Id")
@@ -4374,6 +4376,7 @@ class SwiftSundayIrGenerator(
         .structBuilder(nestedId)
         .addModifiers(PUBLIC)
         .addSuperTypes(listOf(HASHABLE, CUSTOM_STRING_CONVERTIBLE))
+    if (sendable) idStruct.addSuperType(SENDABLE)
     // The protocol witness owns this name even when a schema field contributes to the ID.
     val names = NameAllocator().apply { newName("description") }
     val components = mutableListOf<CodeBlock>()

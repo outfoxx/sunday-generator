@@ -758,7 +758,10 @@ class SwiftSundayIrModelInheritanceTest : SwiftSundayIrTestSupport() {
     assertTrue(graphsSource.contains("public protocol GraphsProblem : Problem, Identifiable"), graphsSource)
     assertTrue(graphsSource.contains("var code: String { get }"), graphsSource)
     assertTrue(repoNotFoundSource.contains("public struct RepoNotFoundProblem : GraphsProblem"), repoNotFoundSource)
-    assertTrue(repoNotFoundSource.contains("public struct Id : Hashable, CustomStringConvertible"), repoNotFoundSource)
+    assertTrue(
+      repoNotFoundSource.contains("public struct Id : Hashable, CustomStringConvertible, Sendable"),
+      repoNotFoundSource,
+    )
     assertTrue(repoNotFoundSource.contains("return .init(code: self.code, type: self.type)"), repoNotFoundSource)
     assertFalse(repoNotFoundSource.contains("override"), repoNotFoundSource)
     assertTrue(repoNotFoundSource.contains("public let parameters: [String : AnyValue]?"), repoNotFoundSource)
