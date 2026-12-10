@@ -672,6 +672,9 @@ class SwiftSundayIrGenerator(
               .build(),
           )
         }
+        if (isProtocolHierarchyRootModel || (isExternalDiscriminatorBaseProtocolModel && swiftIdentity != null)) {
+          addSwiftIdentity(typeName, swiftIdentityOrNull(exposedProperties), patchable = false)
+        }
         addProperty(PropertySpec.builder("rawBody", rawBodyType, PUBLIC).build())
         addProperty(debugDescriptionProperty(typeName, exposedProperties))
         addFunction(
@@ -2777,7 +2780,7 @@ class SwiftSundayIrGenerator(
 
   private fun TypedEventEnvelope.swiftTypeSpec(): TypeSpec.Builder {
     val typeName = model.swiftDeclaredTypeName()
-    val identifiableProperty = model.identifiablePropertyOrNull()
+    val identity = model.swiftIdentityOrNull()
 
     return TypeSpec
       .enumBuilder(typeName)
@@ -2788,7 +2791,7 @@ class SwiftSundayIrGenerator(
           add(CODABLE)
           add(CUSTOM_DEBUG_STRING_CONVERTIBLE)
           add(SENDABLE)
-          if (identifiableProperty != null) {
+          if (identity != null) {
             add(IDENTIFIABLE)
           }
         },
@@ -2802,6 +2805,7 @@ class SwiftSundayIrGenerator(
         model.properties.forEach { property ->
           addProperty(swiftEventEnvelopeProperty(property))
         }
+        addSwiftIdentity(typeName, identity, patchable = false)
         if (model.preservesExtensions()) {
           addProperty(
             PropertySpec
@@ -3096,7 +3100,7 @@ class SwiftSundayIrGenerator(
       envelope.model.properties
         .filterNot { property -> property == envelope.discriminatorProperty || property == envelope.dataProperty }
     val allProperties = commonProperties + caseDataProperty
-    val identifiableProperty = envelope.model.identifiablePropertyOrNull()
+    val identity = envelope.model.swiftIdentityOrNull(allProperties)
 
     return TypeSpec
       .structBuilder(caseTypeName.simpleName)
@@ -3106,7 +3110,7 @@ class SwiftSundayIrGenerator(
           add(CODABLE)
           add(CUSTOM_DEBUG_STRING_CONVERTIBLE)
           add(SENDABLE)
-          if (identifiableProperty != null) {
+          if (identity != null) {
             add(IDENTIFIABLE)
           }
         },
@@ -3134,6 +3138,7 @@ class SwiftSundayIrGenerator(
               .build(),
           )
         }
+        addSwiftIdentity(caseTypeName, identity, patchable = false)
         addProperty(debugDescriptionProperty(caseTypeName, listOf(envelope.discriminatorProperty) + allProperties))
         addClosedModelSupport(envelope.model)
         addEventCaseValidation(envelope, caseTypeName, caseName)
@@ -3382,6 +3387,9 @@ class SwiftSundayIrGenerator(
       .addSwiftDoc(documentation)
       .addSuperTypes(listOf(CODABLE, CUSTOM_DEBUG_STRING_CONVERTIBLE, SENDABLE))
       .apply {
+        if (swiftIdentity != null && swiftIdentityOrNull() != null) {
+          addSuperType(IDENTIFIABLE)
+        }
         constructorProperties().forEach { property ->
           addProperty(
             PropertySpec
@@ -3396,19 +3404,19 @@ class SwiftSundayIrGenerator(
   private fun GeneratedModel.swiftExternalDiscriminatorCaseValueTypeSpec(): TypeSpec.Builder {
     val typeName = swiftDeclaredTypeName()
     val localProperties = allConstructorProperties()
-    val identifiableProperty = identifiablePropertyOrNull()
+    val baseProtocols =
+      inherits.mapNotNull { it.modelOrNull(apiIndex) }.filter { it.isExternalDiscriminatorBaseProtocolModel }
+    val inheritedIdentity =
+      baseProtocols.firstNotNullOfOrNull { base -> base.swiftIdentity?.let { base.swiftIdentityOrNull() } }
+    val identity = ownSwiftIdentityOrNull(localProperties, inheritedIdentity)
     val typeBuilder =
       TypeSpec
         .structBuilder(typeName)
         .addModifiers(PUBLIC)
         .addSwiftDoc(documentation)
-        .addSuperTypes(
-          inherits
-            .mapNotNull { inherited -> inherited.modelOrNull(apiIndex) }
-            .filter { inherited -> inherited.isExternalDiscriminatorBaseProtocolModel }
-            .map { inherited -> inherited.swiftDeclaredTypeName() },
-        ).apply {
-          if (identifiableProperty != null) {
+        .addSuperTypes(baseProtocols.map { it.swiftDeclaredTypeName() })
+        .apply {
+          if (identity != null) {
             addSuperType(IDENTIFIABLE)
           }
         }
@@ -3422,9 +3430,8 @@ class SwiftSundayIrGenerator(
       )
     }
 
-    if (identifiableProperty != null && identifiableProperty.name != "id") {
-      typeBuilder.addProperty(swiftIdentifiableIdProperty(identifiableProperty, false))
-    }
+    val identityWitness = inheritedIdentity?.forSwiftIdentityWitness(this, localProperties) ?: identity
+    typeBuilder.addSwiftIdentity(typeName, identityWitness, patchable = false)
 
     typeBuilder.addProperty(debugDescriptionProperty(typeName, localProperties))
     typeBuilder.addFunction(modelConstructor(this, emptyList(), localProperties, null, false, false))
@@ -3952,7 +3959,30 @@ class SwiftSundayIrGenerator(
       } else {
         localProperties
       }
-    val identifiableProperty = identifiablePropertyOrNull()
+    val inheritedProtocolIdentity =
+      if (inheritedModel?.isProtocolHierarchyRootModel == true) {
+        ancestorModels(apiIndex)
+          .filter { it.isProtocolHierarchyRootModel }
+          .firstNotNullOfOrNull { it.swiftIdentityOrNull() }
+      } else {
+        null
+      }
+    val inheritedClassIdentity =
+      if (swiftIdentity != null && !flattensInheritedProperties && inheritedModel?.isSwiftClassModel == true) {
+        generateSequence(inheritedModel) { parent ->
+          parent.inherits
+            .firstOrNull()
+            ?.modelOrNull(apiIndex)
+            ?.takeIf { it.isSwiftClassModel }
+        }.firstNotNullOfOrNull { it.swiftIdentityOrNull() }
+      } else {
+        null
+      }
+    val identity =
+      ownSwiftIdentityOrNull(
+        effectiveInheritedProperties + localProperties,
+        inheritedProtocolIdentity ?: inheritedClassIdentity,
+      )
     val discriminatorProperty = discriminatorPropertyOrNull()
     val isValueModel = isSwiftValueModel
     val isImmutableModel = isValueModel && !patchable || isRecursiveReferenceModel
@@ -4013,7 +4043,7 @@ class SwiftSundayIrGenerator(
             // Recursive models only emit immutable storage; Swift requires unchecked conformance for class inheritance.
             addSuperType(UNCHECKED_SENDABLE)
           }
-          if (identifiableProperty != null) {
+          if (identity != null) {
             addSuperType(IDENTIFIABLE)
           }
         }
@@ -4047,18 +4077,9 @@ class SwiftSundayIrGenerator(
       )
     }
 
-    val identitySource =
-      if (isProtocolHierarchyValueModel && inheritedModel?.isProtocolHierarchyRootModel == true) {
-        ancestorModels(apiIndex).firstNotNullOfOrNull { it.identifiablePropertyOrNull() }
-      } else {
-        identifiableProperty
-      }
-    if (!isProtocolModel &&
-      identitySource != null &&
-      identitySource.name != "id" &&
-      storedProperties.none { it.name == "id" }
-    ) {
-      typeBuilder.addProperty(swiftIdentifiableIdProperty(identitySource, patchable))
+    if (!isProtocolModel) {
+      val identityWitness = inheritedProtocolIdentity?.forSwiftIdentityWitness(this, storedProperties) ?: identity
+      typeBuilder.addSwiftIdentity(typeName, identityWitness, patchable)
     }
 
     if (isProblemHierarchyValueModel && storedProperties.none { property -> property.name == "parameters" }) {
@@ -4190,20 +4211,135 @@ class SwiftSundayIrGenerator(
   private fun GeneratedModel.constructorProperties(): List<GeneratedModelProperty> =
     properties.filterNot { property -> property.name == discriminatorNameOrNull() }
 
-  private fun GeneratedModel.identifiablePropertyOrNull(): GeneratedModelProperty? {
-    if (inherits.isNotEmpty() || !typeRegistry.options.contains(SwiftTypeRegistry.Option.DefaultIdentifiableTypes)) {
+  private data class SwiftIdentity(
+    val properties: List<GeneratedModelProperty>,
+    val separator: String? = null,
+    val nilValue: String = "",
+  )
+
+  private fun GeneratedModel.ownSwiftIdentityOrNull(
+    properties: List<GeneratedModelProperty>,
+    inherited: SwiftIdentity?,
+  ): SwiftIdentity? {
+    if (inherited == null) return swiftIdentityOrNull(properties)
+    if (swiftIdentity?.enabled == false || !swiftIdentity?.properties.isNullOrEmpty()) {
+      genError("Swift model '$name' cannot override its inherited Identifiable conformance")
+    }
+    return null
+  }
+
+  private fun GeneratedModel.swiftIdentityOrNull(
+    properties: List<GeneratedModelProperty> = constructorProperties(),
+  ): SwiftIdentity? {
+    val override = swiftIdentity
+    if (override?.enabled == false) return null
+
+    if (override == null &&
+      (inherits.isNotEmpty() || SwiftTypeRegistry.Option.DefaultIdentifiableTypes !in typeRegistry.options)
+    ) {
       return null
     }
 
-    val properties = constructorProperties()
-    properties.firstOrNull { property -> property.name == "id" }?.let { property -> return property }
+    if (override != null && override.properties.isNotEmpty()) {
+      requireSwiftCompositeIdentitySlot(properties)
+      val byWireName = properties.associateBy { it.wireName }
+      val components =
+        override.properties.map { component ->
+          byWireName[component] ?: genError("Swift model '$name' has no identity property '$component'")
+        }
+      return SwiftIdentity(components, override.separator, override.nilValue)
+    }
 
-    val suffixProperties =
-      properties.filter { property ->
-        property.name.endsWith("Id") || property.name.endsWith("ID")
+    // Automatic conformance keeps the existing exact-name and unique-suffix rules.
+    val candidates = if (override == null) constructorProperties() else properties
+    val property =
+      candidates.firstOrNull { it.name == "id" }
+        ?: candidates.singleOrNull { it.name.endsWith("Id") || it.name.endsWith("ID") }
+    return property?.let { SwiftIdentity(listOf(it)) }
+      ?: if (override != null) genError("Swift model '$name' needs an id or a unique Id/ID property") else null
+  }
+
+  private fun SwiftIdentity.forSwiftIdentityWitness(
+    model: GeneratedModel,
+    properties: List<GeneratedModelProperty>,
+  ): SwiftIdentity? {
+    if (separator != null) {
+      model.requireSwiftCompositeIdentitySlot(properties)
+    } else if (properties.any { it.name == "id" }) {
+      // A local id already satisfies the inherited protocol's associated type.
+      return null
+    }
+    return this
+  }
+
+  private fun GeneratedModel.requireSwiftCompositeIdentitySlot(properties: List<GeneratedModelProperty>) {
+    if (discriminatorNameOrNull()?.swiftIdentifierName == "id" ||
+      properties.any { it.name.swiftIdentifierName == "id" }
+    ) {
+      genError("Swift model '$name' cannot generate a composite id alongside a schema property named 'id'")
+    }
+  }
+
+  private fun TypeSpec.Builder.addSwiftIdentity(
+    typeName: DeclaredTypeName,
+    identity: SwiftIdentity?,
+    patchable: Boolean,
+  ) {
+    if (identity == null) return
+    if (identity.separator == null) {
+      val property = identity.properties.single()
+      if (property.name != "id") addProperty(swiftIdentifiableIdProperty(property, patchable))
+      return
+    }
+
+    val idType = typeName.nestedType("Id")
+    val constructor = FunctionSpec.constructorBuilder().addModifiers(PUBLIC)
+    val idStruct =
+      TypeSpec
+        .structBuilder(idType)
+        .addModifiers(PUBLIC)
+        .addSuperTypes(listOf(HASHABLE, CUSTOM_STRING_CONVERTIBLE))
+    // The protocol witness owns this name even when a schema field contributes to the ID.
+    val names = NameAllocator().apply { newName("description") }
+    val components = mutableListOf<CodeBlock>()
+    val arguments =
+      identity.properties.map { property ->
+        val name = property.name.swiftIdentifierName
+        val member = names.newName(name)
+        val type = property.swiftModelPropertyTypeName(patchable)
+        idStruct.addProperty(PropertySpec.builder(member, type, PUBLIC).build())
+        constructor.addParameter(name, type)
+        constructor.addStatement("self.%N = %N", member, name)
+        val description =
+          if (type.optional) {
+            CodeBlock.of("self.%N.map { %T(describing: $0) } ?? %S", member, STRING, identity.nilValue)
+          } else {
+            CodeBlock.of("%T(describing: self.%N)", STRING, member)
+          }
+        components.add(description)
+        CodeBlock.of("%N: self.%N", name, name)
       }
-
-    return suffixProperties.singleOrNull()
+    idStruct.addProperty(
+      PropertySpec
+        .builder("description", STRING, PUBLIC)
+        .getter(
+          FunctionSpec
+            .getterBuilder()
+            .addStatement("return [%L].joined(separator: %S)", components.joinToCode(",%W"), identity.separator)
+            .build(),
+        ).build(),
+    )
+    addType(idStruct.addFunction(constructor.build()).build())
+    addProperty(
+      PropertySpec
+        .builder("id", idType, PUBLIC)
+        .getter(
+          FunctionSpec
+            .getterBuilder()
+            .addStatement("return .init(%L)", arguments.joinToCode(",%W"))
+            .build(),
+        ).build(),
+    )
   }
 
   private fun swiftIdentifiableIdProperty(

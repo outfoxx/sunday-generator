@@ -1361,6 +1361,7 @@ class RamlToGeneratedApi(
     localModels: LocalModelRegistry? = null,
   ): GeneratedModel? =
     modelDeclaration(shape, shapeIndex, sourceShape, declaringUnit, rootLocation, localModels)?.copy(
+      swiftIdentity = shape.swiftIdentity(sourceShape),
       tolerance =
         GeneratedTolerance.parse(
           sourceShape.findStringAnnotation(APIAnnotationName.Tolerance, null)
@@ -1368,6 +1369,18 @@ class RamlToGeneratedApi(
           "RAML model '${shape.name}' (sunday.tolerance)",
         ),
     )
+
+  private fun Shape.swiftIdentity(sourceShape: Shape): GeneratedSwiftIdentity? {
+    fun annotation(name: APIAnnotationName) =
+      (sourceShape.findAnnotation(name, null) ?: findAnnotation(name, null))?.anyValue
+
+    return GeneratedSwiftIdentity.parse(
+      annotation(APIAnnotationName.SwiftIdentifiable),
+      annotation(APIAnnotationName.SwiftIdentifiableSeparator),
+      annotation(APIAnnotationName.SwiftIdentifiableNilValue),
+      "RAML model '$name' (sunday.swiftIdentifiable)",
+    )
+  }
 
   private fun modelDeclaration(
     shape: Shape,

@@ -472,10 +472,14 @@ components:
   schemas:
     UploadReceipt:
       type: object
+      x-sunday-swift-identifiable: [checksum, size, uploadTag]
+      x-sunday-swift-identifiable-separator: '/'
+      x-sunday-swift-identifiable-nil-value: 'untagged'
       required: [size, checksum]
       properties:
         size: {type: integer}
         checksum: {type: string}
+        uploadTag: {type: string}
     UploadProgress:
       type: object
       required: [attempts, bytesRead, active]

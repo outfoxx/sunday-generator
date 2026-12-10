@@ -16,6 +16,8 @@
 
 package io.outfoxx.sunday.generator.ir
 
+import com.fasterxml.jackson.annotation.JsonInclude
+
 /**
  * Generated model declaration shared by every language emitter.
  */
@@ -60,6 +62,9 @@ data class GeneratedModel(
   val placementScopes: List<GeneratedPlacementScope> = emptyList(),
   /** Original contributions retained until placement-sensitive deduplication. */
   val placementDeclarations: List<GeneratedModel> = emptyList(),
+  /** Per-declaration Swift identity override. */
+  @get:JsonInclude(JsonInclude.Include.NON_NULL)
+  val swiftIdentity: GeneratedSwiftIdentity? = null,
 ) {
 
   /** Matching rule of a source union; absent retains the legacy emitter behavior. */

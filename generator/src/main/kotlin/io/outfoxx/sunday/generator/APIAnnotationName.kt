@@ -39,6 +39,9 @@ enum class APIAnnotationName(
   TypeScriptImpl("typeScriptImplementation", false),
 
   SwiftType("swiftType", false),
+  SwiftIdentifiable("swiftIdentifiable", false),
+  SwiftIdentifiableSeparator("swiftIdentifiableSeparator", false),
+  SwiftIdentifiableNilValue("swiftIdentifiableNilValue", false),
   SwiftImpl("swiftImplementation", false),
 
   Nested("nested", false),

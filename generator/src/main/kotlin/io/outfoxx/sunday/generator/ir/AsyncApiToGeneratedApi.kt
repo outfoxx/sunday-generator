@@ -561,8 +561,9 @@ class AsyncApiToGeneratedApi(
     schema: Map<*, *>,
     location: String,
     localModels: MutableMap<String, GeneratedModel>,
-  ): GeneratedModel =
-    generatedModelDeclaration(name, schema, location, localModels).copy(
+  ): GeneratedModel {
+    val declaration = declarationTypeSchema(schema)
+    return generatedModelDeclaration(name, schema, location, localModels).copy(
       source =
         GeneratedSourceSpec(
           GeneratedSourceSpec.Kind.ASYNCAPI,
@@ -570,10 +571,12 @@ class AsyncApiToGeneratedApi(
         ),
       declarationUri = (schema as? OpenApiSourceObject)?.declarationUri,
       placementScopes = (schema as? OpenApiSourceObject)?.placementScopes.orEmpty(),
-      targets = declarationTypeSchema(schema).languageTypeTargets("AsyncAPI model '$name'"),
+      targets = declaration.languageTypeTargets("AsyncAPI model '$name'"),
+      swiftIdentity = declaration.swiftIdentity("AsyncAPI model '$name'"),
       patchable = GeneratedPatchModels.annotation(schema["x-sunday-patchable"], "AsyncAPI model '$name'"),
       tolerance = GeneratedTolerance.parse(schema["x-sunday-tolerance"], "AsyncAPI model '$name' x-sunday-tolerance"),
     )
+  }
 
   // A direct reference inherits mappings; allOf parents do not map the child declaration.
   private fun declarationTypeSchema(

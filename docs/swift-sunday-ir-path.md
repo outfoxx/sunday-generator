@@ -17,6 +17,33 @@ Current coverage:
 - Removes the legacy `SwiftSundayGenerator` wrapper; the CLI now exports source specs to `GeneratedApi` and delegates directly to `SwiftSundayIrGenerator`.
 - Removes the temporary AMF shared model and problem type seeding boundaries. Operation-local enum and object types referenced by IR service methods are emitted from scoped IR models.
 
+## Model identity
+
+Set `x-sunday-swift-identifiable` on an OpenAPI or AsyncAPI object schema, or
+`(sunday.swiftIdentifiable)` on a RAML type that imports the Sunday library.
+The annotation accepts a boolean or an ordered YAML list.
+
+| Value | Generated Swift identity |
+| --- | --- |
+| `true` | Enables `Identifiable` using the `id` property or the single property ending in `Id` or `ID`. |
+| `false` | Disables automatic `Identifiable` conformance for the model. |
+| `[tenant-key, revision]` | Enables `Identifiable` and generates a nested `Id` struct that conforms to `Hashable` and `CustomStringConvertible`. |
+
+A comma-separated string such as `'tenant-key, revision'` is also accepted.
+Use original schema property names. Each property must have a Swift type that
+conforms to `Hashable`. Reserve the Swift name `id` for the computed property.
+If a Swift superclass or parent protocol already conforms to `Identifiable`,
+its descendants inherit that conformance.
+
+`Id.description` joins the values in list order. A present optional contributes
+the string representation of its value. A `nil` component contributes the
+configured text and keeps its position in the result.
+
+| OpenAPI or AsyncAPI extension | RAML annotation | Default |
+| --- | --- | --- |
+| `x-sunday-swift-identifiable-separator` | `(sunday.swiftIdentifiableSeparator)` | `:` |
+| `x-sunday-swift-identifiable-nil-value` | `(sunday.swiftIdentifiableNilValue)` | Empty string |
+
 ## Model validation
 
 Generated models enforce declared string, numeric, and collection constraints during
