@@ -3364,12 +3364,19 @@ class KotlinSundayIrGenerator(
   private fun contentTypesCode(
     requestBody: GeneratedPayload,
     contentTypeParameter: GeneratedOperationParameter?,
-  ): CodeBlock =
-    contentTypeParameter?.selectedContentTypeCode()
-      ?: requestBody
-        .explicitContentTypes(defaultMediaTypes)
-        ?.let(::mediaTypesArray)
-      ?: CodeBlock.of("this.defaultContentTypes")
+  ): CodeBlock {
+    contentTypeParameter?.selectedContentTypeCode()?.let { return it }
+    val declared =
+      requestBody.explicitContentTypes(defaultMediaTypes)
+        ?: return CodeBlock.of("this.defaultContentTypes")
+    if (declared.size > 1) {
+      return CodeBlock.of(
+        "%L.let { declared ->\n⇥(this.defaultContentTypes.filter(declared::contains) + declared).distinct()⇤\n}",
+        mediaTypesArray(declared),
+      )
+    }
+    return mediaTypesArray(declared)
+  }
 
   private fun Iterable<GeneratedOperationParameter>.contentTypeParameterOrNull(): GeneratedOperationParameter? =
     firstOrNull { parameter ->

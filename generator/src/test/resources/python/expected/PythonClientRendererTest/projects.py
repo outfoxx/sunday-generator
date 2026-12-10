@@ -115,30 +115,6 @@ _create_project_revision_responses: tuple[ResponseSpec[UniqueId], ...] = (
 _put_payload_responses: tuple[ResponseSpec[None], ...] = (ResponseSpec(status=204, body_expected=False),)
 
 
-def _request_payload_put_payload(body: ProjectView | bytes) -> RequestPayloadSpec[ProjectView | bytes]:
-    try:
-        _named_project_view_adapter.validate_python(body)
-    except ValidationError:
-        pass
-    else:
-        return RequestPayloadSpec(
-            body=body,
-            content_types=(MediaType("application/json"),),
-            body_adapter=_named_project_view_adapter,
-        )
-    try:
-        _scalar_file_adapter.validate_python(body)
-    except ValidationError:
-        pass
-    else:
-        return RequestPayloadSpec(
-            body=body,
-            content_types=(MediaType("application/octet-stream"),),
-            body_adapter=_scalar_file_adapter,
-        )
-    raise ValueError("Request body does not match a declared payload for operation 'putPayload'")
-
-
 _upload_multipart_responses: tuple[ResponseSpec[None], ...] = (ResponseSpec(status=204, body_expected=False),)
 
 
@@ -313,6 +289,32 @@ class ProjectsClient[TransportRequestT, TransportResponseT]:
         )
         return Operation(self.transport, operation_spec)
 
+    def _request_payload_put_payload(
+        self,
+        body: ProjectView | bytes,
+    ) -> RequestPayloadSpec[ProjectView | bytes]:
+        try:
+            _named_project_view_adapter.validate_python(body)
+        except ValidationError:
+            pass
+        else:
+            return RequestPayloadSpec(
+                body=body,
+                content_types=(MediaType("application/json"),),
+                body_adapter=_named_project_view_adapter,
+            )
+        try:
+            _scalar_file_adapter.validate_python(body)
+        except ValidationError:
+            pass
+        else:
+            return RequestPayloadSpec(
+                body=body,
+                content_types=(MediaType("application/octet-stream"),),
+                body_adapter=_scalar_file_adapter,
+            )
+        raise ValueError("Request body does not match a declared payload for operation 'putPayload'")
+
     def put_payload(
         self,
         body: ProjectView | bytes,
@@ -321,7 +323,7 @@ class ProjectsClient[TransportRequestT, TransportResponseT]:
         request_spec: RequestSpec[ProjectView | bytes] = RequestSpec(
             method="POST",
             path_template="/payload",
-            payload=_request_payload_put_payload(body),
+            payload=self._request_payload_put_payload(body),
         )
         operation_spec: OperationSpec[ProjectView | bytes, None] = OperationSpec(
             request=request_spec,

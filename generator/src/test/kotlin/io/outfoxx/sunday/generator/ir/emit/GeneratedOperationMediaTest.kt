@@ -20,6 +20,7 @@ import io.outfoxx.sunday.generator.ir.GeneratedApi
 import io.outfoxx.sunday.generator.ir.GeneratedMedia
 import io.outfoxx.sunday.generator.ir.GeneratedOperation
 import io.outfoxx.sunday.generator.ir.GeneratedPayload
+import io.outfoxx.sunday.generator.ir.GeneratedPayloadOption
 import io.outfoxx.sunday.generator.ir.GeneratedResponse
 import io.outfoxx.sunday.generator.ir.GeneratedService
 import io.outfoxx.sunday.generator.ir.GeneratedSourceSpec
@@ -123,8 +124,30 @@ class GeneratedOperationMediaTest {
 
     assertNull(payload("application/json").explicitContentTypes(defaults))
     assertEquals(listOf("application/custom"), payload("application/custom").explicitContentTypes(defaults))
+    assertEquals(defaults, payload(*defaults.toTypedArray()).explicitContentTypes(defaults))
     assertNull(response(200, "application/json", "application/yaml").explicitAcceptTypes(defaults))
     assertEquals(listOf("text/plain"), response(200, "text/plain").explicitAcceptTypes(defaults))
+  }
+
+  @Test
+  fun `only selects media types declared for the exposed request body`() {
+    val binary = GeneratedTypeRef.scalar("file")
+    val pdf = "application/pdf"
+    val json = "application/json"
+    val octetStream = "application/octet-stream"
+    val declared = listOf(pdf, json, octetStream)
+    val request =
+      GeneratedPayload(
+        type = binary,
+        mediaTypes = declared,
+        payloads =
+          listOf(
+            GeneratedPayloadOption(binary, listOf(pdf)),
+            GeneratedPayloadOption(GeneratedTypeRef.named("Document"), listOf(json)),
+            GeneratedPayloadOption(binary, listOf(octetStream)),
+          ),
+      )
+    assertEquals(listOf(pdf, octetStream), request.explicitContentTypes(declared))
   }
 
   private fun operation(
