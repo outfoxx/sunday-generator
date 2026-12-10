@@ -48,3 +48,24 @@ import Testing
   let object = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
   #expect(object?["fulfillment"] as? [String: String] == ["kind": "pickup", "store": "north"])
 }
+
+@Test func usesCompositeIdentityForSharedUploadReceipt() throws {
+  func identity<Model: Identifiable & Sendable>(_ model: Model) -> Model.ID where Model.ID: Sendable {
+    model.id
+  }
+
+  let wire = Data(#"{"size":42,"checksum":"abc"}"#.utf8)
+  let receipt = try JSONDecoder().decode(UploadReceipt.self, from: wire)
+  let id: UploadReceipt.Id = identity(receipt)
+  #expect(id == .init(checksum: "abc", size: 42, uploadTag: nil))
+  #expect(id.description == "abc/42/untagged")
+  #expect(id != identity(receipt.withSize(size: 43)))
+
+  let tagged = identity(receipt.withUploadTag(uploadTag: "untagged"))
+  #expect(tagged.description == id.description)
+  #expect(Set([id, tagged]).count == 2)
+
+  let encoded = try JSONEncoder().encode(receipt)
+  #expect(try JSONSerialization.jsonObject(with: encoded) as? NSDictionary ==
+            JSONSerialization.jsonObject(with: wire) as? NSDictionary)
+}

@@ -563,6 +563,7 @@ class OpenApiToGeneratedApi(
     scope: GeneratedModelScope? = null,
   ): GeneratedModel =
     generatedModelDeclaration(name, schema, localModels, discriminatorValues, scope).let { model ->
+      val declaration = declarationTypeSchema(schema)
       model.copy(
         source =
           GeneratedSourceSpec(
@@ -571,7 +572,8 @@ class OpenApiToGeneratedApi(
           ),
         declarationUri = (schema as? OpenApiSchema)?.declarationUri,
         placementScopes = (schema as? OpenApiSchema)?.placementScopes.orEmpty(),
-        targets = declarationTypeSchema(schema).languageTypeTargets("OpenAPI model '$name'"),
+        targets = declaration.languageTypeTargets("OpenAPI model '$name'"),
+        swiftIdentity = schema.swiftIdentity("OpenAPI model '$name'"),
         patchable =
           GeneratedPatchModels.annotation(
             analysis.analyze(schema).model.schema["x-sunday-patchable"],

@@ -17,6 +17,40 @@ Current coverage:
 - Removes the legacy `SwiftSundayGenerator` wrapper; the CLI now exports source specs to `GeneratedApi` and delegates directly to `SwiftSundayIrGenerator`.
 - Removes the temporary AMF shared model and problem type seeding boundaries. Operation-local enum and object types referenced by IR service methods are emitted from scoped IR models.
 
+## Model identity
+
+Set `x-sunday-swift-identifiable` on an OpenAPI or AsyncAPI object schema, or
+`(sunday.swiftIdentifiable)` on a RAML type that imports the Sunday library.
+The annotation accepts a boolean or an ordered YAML list.
+
+| Value | Generated Swift identity |
+| --- | --- |
+| `true` | Enables `Identifiable` using the `id` property or the single property ending in `Id` or `ID`. |
+| `false` | Disables automatic `Identifiable` conformance for the model. |
+| `[record-key]` | Uses the selected property's Swift type for `id`. |
+| `[tenant-key, revision]` | Enables `Identifiable` and generates a nested `Id` struct that conforms to `Hashable` and `CustomStringConvertible`. |
+
+A comma-separated string such as `'tenant-key, revision'` is also accepted.
+Use original schema property names. Identity annotations apply to generated
+Swift object types. Each selected property's Swift type must be known to conform
+to `Hashable`. An existing `id` field can be used directly with `[id]`.
+When the generator adds a computed identity, it reserves the name `id`.
+Composite identities also reserve `Id` for the nested type. The nested `Id`
+conforms to `Sendable` whenever its enclosing type does. The generator
+reserves the nested name `ID` for the protocol's associated type. Descendants
+inherit `Identifiable` from a conforming Swift superclass or parent protocol.
+
+With multiple identity properties, `Id.description` joins the values in list
+order. A present optional contributes the string representation of its value.
+A `nil` component contributes the configured text and keeps its position in
+the result. The separator and nil text settings apply to multi-property
+identities.
+
+| OpenAPI or AsyncAPI extension | RAML annotation | Default |
+| --- | --- | --- |
+| `x-sunday-swift-identifiable-separator` | `(sunday.swiftIdentifiableSeparator)` | `:` |
+| `x-sunday-swift-identifiable-nil-value` | `(sunday.swiftIdentifiableNilValue)` | Empty string |
+
 ## Model validation
 
 Generated models enforce declared string, numeric, and collection constraints during

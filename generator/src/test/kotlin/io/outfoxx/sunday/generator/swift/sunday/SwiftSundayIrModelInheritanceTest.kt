@@ -26,6 +26,7 @@ import io.outfoxx.sunday.generator.ir.GeneratedOperation
 import io.outfoxx.sunday.generator.ir.GeneratedPayload
 import io.outfoxx.sunday.generator.ir.GeneratedService
 import io.outfoxx.sunday.generator.ir.GeneratedSourceSpec
+import io.outfoxx.sunday.generator.ir.GeneratedSwiftIdentity
 import io.outfoxx.sunday.generator.ir.GeneratedTypeRef
 import io.outfoxx.sunday.generator.ir.OpenApiToGeneratedApi
 import io.outfoxx.sunday.generator.ir.RamlToGeneratedApi
@@ -657,6 +658,7 @@ class SwiftSundayIrModelInheritanceTest : SwiftSundayIrTestSupport() {
             GeneratedModel(
               name = "HttpProblem",
               kind = GeneratedModel.Kind.OBJECT,
+              swiftIdentity = GeneratedSwiftIdentity(true),
               properties =
                 listOf(
                   GeneratedModelProperty(
@@ -668,6 +670,7 @@ class SwiftSundayIrModelInheritanceTest : SwiftSundayIrTestSupport() {
                   GeneratedModelProperty("title", GeneratedTypeRef.scalar("string"), required = false),
                   GeneratedModelProperty("detail", GeneratedTypeRef.scalar("string"), required = false),
                   GeneratedModelProperty("status", GeneratedTypeRef.scalar("integer"), required = false),
+                  GeneratedModelProperty("requestId", GeneratedTypeRef.scalar("string"), required = true),
                   GeneratedModelProperty(
                     "instance",
                     GeneratedTypeRef.scalar("string", format = "uri"),
@@ -704,6 +707,7 @@ class SwiftSundayIrModelInheritanceTest : SwiftSundayIrTestSupport() {
             GeneratedModel(
               name = "GraphsProblem",
               kind = GeneratedModel.Kind.OBJECT,
+              swiftIdentity = GeneratedSwiftIdentity(true, listOf("code", "type")),
               properties =
                 listOf(
                   GeneratedModelProperty("type", GeneratedTypeRef.scalar("string", format = "uri"), required = true),
@@ -736,42 +740,29 @@ class SwiftSundayIrModelInheritanceTest : SwiftSundayIrTestSupport() {
       .generateServiceTypes()
 
     val builtTypes = typeRegistry.buildTypes()
-    val rootSource =
-      buildString {
-        FileSpec
-          .get("", findType("HttpProblem", builtTypes))
-          .writeTo(this)
-      }
-    val source =
-      buildString {
-        FileSpec
-          .get("", findType("BadRequest", builtTypes))
-          .writeTo(this)
-      }
-    val graphsSource =
-      buildString {
-        FileSpec
-          .get("", findType("GraphsProblem", builtTypes))
-          .writeTo(this)
-      }
-    val repoNotFoundSource =
-      buildString {
-        FileSpec
-          .get("", findType("RepoNotFoundProblem", builtTypes))
-          .writeTo(this)
-      }
-
     assertTrue(compileTypes(compiler, builtTypes))
-    assertTrue(rootSource.contains("public protocol HttpProblem : Problem"), rootSource)
+
+    val rootSource = CompiledGeneratedSources.source(GeneratedCodeLanguage.Swift, "HttpProblem.swift")
+    val source = CompiledGeneratedSources.source(GeneratedCodeLanguage.Swift, "BadRequest.swift")
+    val graphsSource = CompiledGeneratedSources.source(GeneratedCodeLanguage.Swift, "GraphsProblem.swift")
+    val repoNotFoundSource = CompiledGeneratedSources.source(GeneratedCodeLanguage.Swift, "RepoNotFoundProblem.swift")
+
+    assertTrue(rootSource.contains("public protocol HttpProblem : Problem, Identifiable"), rootSource)
     assertFalse(rootSource.contains("public class HttpProblem"), rootSource)
     assertTrue(source.contains("public struct BadRequest : HttpProblem"), source)
     assertTrue(source.contains("public let type: String"), source)
     assertTrue(source.contains("public let title: String?"), source)
     assertTrue(source.contains("public let status: Int?"), source)
     assertTrue(source.contains("public let code: String"), source)
-    assertTrue(graphsSource.contains("public protocol GraphsProblem : Problem"), graphsSource)
+    assertTrue(source.contains("return self.requestId"), source)
+    assertTrue(graphsSource.contains("public protocol GraphsProblem : Problem, Identifiable"), graphsSource)
     assertTrue(graphsSource.contains("var code: String { get }"), graphsSource)
     assertTrue(repoNotFoundSource.contains("public struct RepoNotFoundProblem : GraphsProblem"), repoNotFoundSource)
+    assertTrue(
+      repoNotFoundSource.contains("public struct Id : Hashable, CustomStringConvertible, Sendable"),
+      repoNotFoundSource,
+    )
+    assertTrue(repoNotFoundSource.contains("return .init(code: self.code, type: self.type)"), repoNotFoundSource)
     assertFalse(repoNotFoundSource.contains("override"), repoNotFoundSource)
     assertTrue(repoNotFoundSource.contains("public let parameters: [String : AnyValue]?"), repoNotFoundSource)
   }
