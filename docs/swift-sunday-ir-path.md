@@ -27,17 +27,23 @@ The annotation accepts a boolean or an ordered YAML list.
 | --- | --- |
 | `true` | Enables `Identifiable` using the `id` property or the single property ending in `Id` or `ID`. |
 | `false` | Disables automatic `Identifiable` conformance for the model. |
+| `[record-key]` | Uses the selected property's Swift type for `id`. |
 | `[tenant-key, revision]` | Enables `Identifiable` and generates a nested `Id` struct that conforms to `Hashable` and `CustomStringConvertible`. |
 
 A comma-separated string such as `'tenant-key, revision'` is also accepted.
-Use original schema property names. Each property must have a Swift type that
-conforms to `Hashable`. Reserve the Swift name `id` for the computed property.
-If a Swift superclass or parent protocol already conforms to `Identifiable`,
-its descendants inherit that conformance.
+Use original schema property names. Identity annotations apply to generated
+Swift object types. Each selected property's Swift type must be known to conform
+to `Hashable`. An existing `id` field can be used directly with `[id]`.
+When the generator adds a computed identity, it reserves the name `id`.
+Composite identities also reserve `Id` for the nested type. The generator
+reserves the nested name `ID` for the protocol's associated type. Descendants
+inherit `Identifiable` from a conforming Swift superclass or parent protocol.
 
-`Id.description` joins the values in list order. A present optional contributes
-the string representation of its value. A `nil` component contributes the
-configured text and keeps its position in the result.
+With multiple identity properties, `Id.description` joins the values in list
+order. A present optional contributes the string representation of its value.
+A `nil` component contributes the configured text and keeps its position in
+the result. The separator and nil text settings apply to multi-property
+identities.
 
 | OpenAPI or AsyncAPI extension | RAML annotation | Default |
 | --- | --- | --- |

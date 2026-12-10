@@ -21,16 +21,29 @@ import io.outfoxx.sunday.generator.GeneratedTypeCategory
 import io.outfoxx.sunday.generator.GenerationException
 import io.outfoxx.sunday.generator.ir.GeneratedApiIrExporter
 import io.outfoxx.sunday.generator.ir.GeneratedApiYaml
+import io.outfoxx.sunday.generator.ir.GeneratedModel
+import io.outfoxx.sunday.generator.ir.GeneratedModelProperty
+import io.outfoxx.sunday.generator.ir.GeneratedNestedType
+import io.outfoxx.sunday.generator.ir.GeneratedSwiftIdentity
+import io.outfoxx.sunday.generator.ir.GeneratedTarget
+import io.outfoxx.sunday.generator.ir.GeneratedTypeRef
 import io.outfoxx.sunday.generator.swift.sunday.swiftSundayTestOptions
 import io.outfoxx.sunday.generator.swift.tools.SwiftCompiler
 import io.outfoxx.sunday.generator.swift.tools.compileAndTestGeneratedFiles
+import io.outfoxx.sunday.generator.swift.tools.compileTypes
+import io.outfoxx.sunday.generator.tools.CompiledGeneratedSources
+import io.outfoxx.sunday.generator.tools.GeneratedCodeLanguage
+import io.outfoxx.sunday.test.extensions.ResourceUri
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -67,6 +80,7 @@ class SwiftIdentifiableOverrideTest {
         """
         let ${kind}Single = ${prefix}Single(recordId: "record")
         #expect(identity(${kind}Single) == "record")
+        #expect(identity(${prefix}Direct(id: "direct")) == "direct")
         #expect(!isIdentifiable(${prefix}Disabled.self))
         #expect(isIdentifiable(${prefix}Default.self) == $defaultIdentifiable)
 
@@ -138,6 +152,87 @@ class SwiftIdentifiableOverrideTest {
     assertTrue(error.message.orEmpty().contains("OpenapiRecord"), error.message)
   }
 
+  @Test
+  fun `event envelope and cases use the discriminator in their identities`(
+    compiler: SwiftCompiler,
+    @ResourceUri("asyncapi/ir/typed-event-envelope.yaml") source: URI,
+  ) {
+    val api = GeneratedApiIrExporter().export(source)
+    val models =
+      api.models.map { model ->
+        if (model.name == "EventEnvelope") {
+          model.copy(
+            properties = model.properties.map { if (it.name == "id") it.copy(name = "sequence") else it },
+            swiftIdentity = GeneratedSwiftIdentity(true, listOf("type", "sequence")),
+          )
+        } else {
+          model
+        }
+      }
+    val registry = SwiftTypeRegistry(emptySet())
+    SwiftSundayIrGenerator(api.copy(models = models), registry, swiftSundayTestOptions).generateServiceTypes()
+    assertTrue(compileTypes(compiler, registry.buildTypes()))
+
+    val envelope = CompiledGeneratedSources.source(GeneratedCodeLanguage.Swift, "EventEnvelope.swift")
+    val identityExpression = "return .init(type: self.type, sequence: self.sequence)"
+    assertEquals(3, envelope.split(identityExpression).size - 1, envelope)
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+    "enum, without a generated object type",
+    "external, without a generated object type",
+    "nested, reserved by Identifiable",
+    "non-hashable, requires a known Hashable type",
+  )
+  fun `rejects unsupported Swift identity annotations`(
+    scenario: String,
+    diagnostic: String,
+    @TempDir directory: Path,
+  ) {
+    val source = writeSource(directory, "openapi")
+    val api = GeneratedApiIrExporter().export(source.toUri())
+    val model = api.models.single { it.name == "OpenapiRecord" }
+    val models =
+      when (scenario) {
+        "enum" -> listOf(model.copy(kind = GeneratedModel.Kind.ENUM, properties = emptyList(), values = listOf("one")))
+        "external" -> listOf(model.copy(targets = mapOf("swift" to GeneratedTarget(typeName = "Foundation.URL"))))
+        "nested" ->
+          listOf(
+            model,
+            GeneratedModel(
+              name = "RecordNestedId",
+              kind = GeneratedModel.Kind.ENUM,
+              source = model.source,
+              values = listOf("one"),
+              nested = GeneratedNestedType(enclosedIn = GeneratedTypeRef.named(model.name), name = "Id"),
+            ),
+          )
+        else ->
+          listOf(
+            model.copy(
+              properties =
+                model.properties.map {
+                  if (it.name == "revision") it.copy(type = GeneratedTypeRef.named("Revision")) else it
+                },
+            ),
+            GeneratedModel(
+              name = "Revision",
+              kind = GeneratedModel.Kind.OBJECT,
+              source = model.source,
+              properties = listOf(GeneratedModelProperty("value", GeneratedTypeRef.scalar("integer"))),
+            ),
+          )
+      }
+    val error =
+      assertThrows(GenerationException::class.java) {
+        SwiftSundayIrGenerator(api.copy(models = models), SwiftTypeRegistry(emptySet()), swiftSundayTestOptions)
+          .generateServiceTypes()
+      }
+    assertTrue(error.message.orEmpty().contains("OpenapiRecord"), error.message)
+    assertTrue(error.message.orEmpty().contains(diagnostic), error.message)
+  }
+
   private fun writeSource(
     directory: Path,
     kind: String,
@@ -160,6 +255,9 @@ class SwiftIdentifiableOverrideTest {
           ${prefix}Single:
             (sunday.swiftIdentifiable): true
             properties: { recordId: string }
+          ${prefix}Direct:
+            (sunday.swiftIdentifiable): [id]
+            properties: { id: string }
           ${prefix}Disabled:
             (sunday.swiftIdentifiable): false
             properties: { id: string }
@@ -229,9 +327,16 @@ class SwiftIdentifiableOverrideTest {
           schemas:
             ${prefix}Single:
               type: object
-              x-sunday-swift-identifiable: true
+              x-sunday-swift-identifiable: [recordId]
+              x-sunday-swift-identifiable-separator: '/'
+              x-sunday-swift-identifiable-nil-value: 'missing'
               required: [recordId]
               properties: { recordId: {type: string} }
+            ${prefix}Direct:
+              type: object
+              x-sunday-swift-identifiable: [id]
+              required: [id]
+              properties: { id: {type: string} }
             ${prefix}Disabled:
               type: object
               x-sunday-swift-identifiable: false
